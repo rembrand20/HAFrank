@@ -15,14 +15,17 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import DayPrices, FrankApi, FrankAuthError, FrankError
-from .calc import contract_year, month_forecast, month_key, year_summary
+from .calc import add_energy_tax, contract_year, feed_in_mode_for, month_forecast, month_key, year_summary
 from .const import (
     CONF_AUTH_TOKEN,
     CONF_CONTRACT_START,
+    CONF_FEED_IN_MODE,
     CONF_MANUAL_MONTHS,
     CONF_REFRESH_TOKEN,
     CONF_SITE_REFERENCE,
     DOMAIN,
+    FEED_IN_AUTO,
+    FEED_IN_NETTING,
     TOMORROW_PUBLISH_HOUR,
 )
 
@@ -69,7 +72,7 @@ class PriceCoordinator(DataUpdateCoordinator[PriceData]):
 class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Maandoverzicht, verbruik van gisteren, facturen en het contractjaar. Elk uur."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, api: FrankApi) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, api: FrankApi, prices: PriceCoordinator) -> None:
         super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} account", update_interval=timedelta(hours=1))
         self.api = api
         self.entry = entry
@@ -77,6 +80,7 @@ class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"hafrank.{entry.entry_id}.months")
         self.history: dict[str, dict[str, Any]] = {}
         self.last_raw: dict[str, Any] | None = None
+        self.prices = prices
 
     async def _async_setup(self) -> None:
         self.history = (await self._store.async_load() or {}).get("months", {})
@@ -102,11 +106,22 @@ class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise UpdateFailed(str(err)) from err
         self.last_raw = raw
         data = parse_account(raw)
+        self._energy_tax(data)
         if remember_month(self.history, data):
             self._store.async_delay_save(lambda: {"months": self.history}, 10)
         data["contract_start_api"] = _site_start(raw, self.entry.data[CONF_SITE_REFERENCE])
         data["year"] = self.year(data)
         return data
+
+    def _energy_tax(self, data: dict[str, Any]) -> None:
+        """Energiebelasting per kWh en m³ uit de prijzen (zelfde tarief het hele jaar;
+        op 1 januari kan 'gisteren' daardoor een paar cent afwijken)."""
+        prices = self.prices.data.today if self.prices.data else None
+        tax_kwh = prices.electricity[0].energy_tax if prices and prices.electricity else None
+        tax_m3 = prices.gas[0].energy_tax if prices and prices.gas else None
+        yesterday = dt_util.now().date() - timedelta(days=1)
+        mode = self.entry.options.get(CONF_FEED_IN_MODE, FEED_IN_AUTO)
+        add_energy_tax(data, tax_kwh, tax_m3, feed_in_mode_for(mode, yesterday) == FEED_IN_NETTING)
 
     def year(self, data: dict[str, Any]) -> dict[str, Any] | None:
         """Overzicht van het contractjaar, of None als de startdatum onbekend is."""

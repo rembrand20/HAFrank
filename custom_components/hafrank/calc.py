@@ -217,3 +217,26 @@ def year_summary(
         "missing_months": missing,
         "months": months,
     }
+
+
+def add_energy_tax(data: dict, tax_kwh: float | None, tax_m3: float | None, netting: bool) -> None:
+    """Frank's dagkosten (periodUsageAndCosts) zijn zónder energiebelasting.
+    Tel die erbij, zodat 'gisteren' klopt met 'Werkelijk' in de Frank-app.
+
+    Met saldering krijg je over teruggeleverde stroom ook de energiebelasting terug.
+    """
+    imp_kwh, imp = data.get("yesterday_import_kwh"), data.get("yesterday_import_cost")
+    exp_kwh, exp = data.get("yesterday_export_kwh"), data.get("yesterday_export_revenue")
+    gas_m3, gas = data.get("yesterday_gas_m3"), data.get("yesterday_gas_cost")
+    data["yesterday_excl_energy_tax"] = {"import_cost": imp, "export_revenue": exp, "gas_cost": gas}
+    if tax_kwh is not None and imp is not None and imp_kwh is not None:
+        data["yesterday_import_cost"] = imp + imp_kwh * tax_kwh
+    if tax_kwh is not None and netting and exp is not None and exp_kwh is not None:
+        data["yesterday_export_revenue"] = exp + exp_kwh * tax_kwh
+    if tax_m3 is not None and gas is not None and gas_m3 is not None:
+        data["yesterday_gas_cost"] = gas + gas_m3 * tax_m3
+    data["energy_tax"] = {"kwh": tax_kwh, "m3": tax_m3, "netting": netting}
+    if data.get("yesterday_import_cost") is not None:
+        data["yesterday_net"] = (
+            (data.get("yesterday_export_revenue") or 0.0) - data["yesterday_import_cost"] - (data.get("yesterday_gas_cost") or 0.0)
+        )

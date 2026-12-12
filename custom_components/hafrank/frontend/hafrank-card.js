@@ -215,7 +215,7 @@ class HAFrankCard extends HTMLElement {
         ['Gas', v('yesterday_gas_m3'), 'm³', v('yesterday_gas_cost'), '−', 'var(--mid)'],
       ])}
       ${this.yesterdayCheck()}
-      <div class="note">Frank krijgt je verbruik via de netbeheerder; dat loopt ongeveer een dag achter.</div>
+      <div class="note">Inclusief energiebelasting, zonder vaste kosten en netbeheer. Frank krijgt je verbruik via de netbeheerder; dat loopt ongeveer een dag achter.</div>
     </section>`;
   }
 

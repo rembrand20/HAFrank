@@ -226,8 +226,12 @@ async def test_login_flow_and_account(hass: HomeAssistant, frank_api) -> None:
     # Zelfde verschil als de Frank-app: € -72,97
     assert float(_state(hass, "month_difference").state) == pytest.approx(-72.97)
     assert float(_state(hass, "actual_costs_until_reading").state) == pytest.approx(166.74)
-    assert float(_state(hass, "yesterday_export_revenue").state) == pytest.approx(0.31)
-    assert float(_state(hass, "yesterday_net").state) == pytest.approx(0.31 - 3.71 - 7.14)
+    assert float(_state(hass, "yesterday_export_revenue").state) == pytest.approx(0.31 + 1.6 * 0.11085, abs=1e-3)
+    # Frank's dagkosten zijn zonder energiebelasting; HAFrank telt die erbij (EB uit de prijzen).
+    eb_kwh, eb_m3 = 0.11085, 0.7268
+    imp, gas, terug = 3.71 + 9.8 * eb_kwh, 7.14 + 4.2 * eb_m3, 0.31 + 1.6 * eb_kwh  # 2026: saldering
+    assert float(_state(hass, "yesterday_import_cost").state) == pytest.approx(imp, abs=1e-3)
+    assert float(_state(hass, "yesterday_net").state) == pytest.approx(terug - imp - gas, abs=1e-3)
     assert float(_state(hass, "previous_invoice").state) == pytest.approx(118.4)
     # Onvolledige dag bij Frank is herkenbaar.
     y = _state(hass, "yesterday_import_kwh")

@@ -108,3 +108,20 @@ def test_year_summary():
     assert [m["month"] for m in s["months"]] == ["2026-09", "2026-10", "2026-11", "2026-12"]
     s2 = year_summary(date(2026, 9, 1), date(2027, 9, 1), "2026-12", stored, {}, None)
     assert s2["missing_months"] == ["2026-09", "2026-10"]
+
+
+def test_energy_tax_matches_frank_app():
+    """11 december: HAFrank toonde -6,83, de Frank-app 10,90 werkelijk."""
+    from custom_components.hafrank.calc import add_energy_tax
+
+    d = {
+        "yesterday_import_kwh": 14.9,
+        "yesterday_import_cost": 3.70,
+        "yesterday_export_kwh": 1.9,
+        "yesterday_export_revenue": 0.35,
+        "yesterday_gas_m3": 3.54,
+        "yesterday_gas_cost": 3.48,
+    }
+    add_energy_tax(d, 0.11085, 0.7268, netting=True)
+    assert round(d["yesterday_net"], 2) == -10.84  # Frank: 10,90 (rest: vaste kosten)
+    assert d["yesterday_excl_energy_tax"]["import_cost"] == 3.70

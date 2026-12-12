@@ -71,7 +71,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HAFrankConfigEntry) -> b
 
     account = None
     if tokens:
-        account = AccountCoordinator(hass, entry, api)
+        account = AccountCoordinator(hass, entry, api, prices)
         await account.async_config_entry_first_refresh()
 
     live = None
