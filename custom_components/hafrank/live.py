@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfEnergy
@@ -50,6 +50,7 @@ class LiveTracker:
         self.day = dt_util.now().date().isoformat()
         self.month = self.day[:7]
         self.today = Ledger()
+        self.yesterday = Ledger()  # ter controle naast de cijfers van Frank
         self.this_month = Ledger()
         self.last: dict[str, float] = {}
         self.updated: datetime | None = None
@@ -59,10 +60,16 @@ class LiveTracker:
     async def async_start(self) -> None:
         stored = await self._store.async_load() or {}
         now = dt_util.now()
+        today, yesterday = now.date().isoformat(), (now.date() - timedelta(days=1)).isoformat()
         if stored.get("month") == now.strftime("%Y-%m"):
             self.this_month = Ledger(stored.get("this_month"))
-            if stored.get("day") == now.date().isoformat():
-                self.today = Ledger(stored.get("today"))
+        if stored.get("day") == today:
+            self.today = Ledger(stored.get("today"))
+            if stored.get("yesterday_day") == yesterday:
+                self.yesterday = Ledger(stored.get("yesterday"))
+        elif stored.get("day") == yesterday:
+            # HA stond uit rond middernacht: de opgeslagen dag is gisteren.
+            self.yesterday = Ledger(stored.get("today"))
         self.last = {k: float(v) for k, v in (stored.get("last") or {}).items() if k in self.sensors}
         for kind, entity_id in self.sensors.items():
             if kind not in self.last and (value := self._read(self.hass.states.get(entity_id), kind)) is not None:
@@ -91,6 +98,8 @@ class LiveTracker:
             "day": self.day,
             "month": self.month,
             "today": self.today.as_dict(),
+            "yesterday": self.yesterday.as_dict(),
+            "yesterday_day": (date.fromisoformat(self.day) - timedelta(days=1)).isoformat(),
             "this_month": self.this_month.as_dict(),
             "last": self.last,
         }
@@ -100,6 +109,8 @@ class LiveTracker:
         day = now.date().isoformat()
         if day == self.day:
             return False
+        follows = date.fromisoformat(day) - date.fromisoformat(self.day) == timedelta(days=1)
+        self.yesterday = self.today if follows else Ledger()
         self.day = day
         self.today = Ledger()
         if day[:7] != self.month:

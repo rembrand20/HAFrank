@@ -177,25 +177,25 @@
         "name": "Costs until last meter reading"
       },
       "yesterday_import_kwh": {
-        "name": "Imported yesterday"
+        "name": "Imported yesterday (Frank)"
       },
       "yesterday_import_cost": {
-        "name": "Electricity cost yesterday"
+        "name": "Electricity cost yesterday (Frank)"
       },
       "yesterday_export_kwh": {
-        "name": "Exported yesterday"
+        "name": "Exported yesterday (Frank)"
       },
       "yesterday_export_revenue": {
-        "name": "Feed-in revenue yesterday"
+        "name": "Feed-in revenue yesterday (Frank)"
       },
       "yesterday_gas_m3": {
-        "name": "Gas yesterday"
+        "name": "Gas yesterday (Frank)"
       },
       "yesterday_gas_cost": {
-        "name": "Gas cost yesterday"
+        "name": "Gas cost yesterday (Frank)"
       },
       "yesterday_net": {
-        "name": "Balance yesterday"
+        "name": "Balance yesterday (Frank)"
       },
       "previous_invoice": {
         "name": "Previous invoice"
@@ -226,6 +226,15 @@
       },
       "year_end": {
         "name": "End of contract year"
+      },
+      "p1_yesterday_import_kwh": {
+        "name": "Imported yesterday (P1)"
+      },
+      "p1_yesterday_export_kwh": {
+        "name": "Exported yesterday (P1)"
+      },
+      "p1_yesterday_net": {
+        "name": "Balance yesterday (P1)"
       }
     },
     "binary_sensor": {

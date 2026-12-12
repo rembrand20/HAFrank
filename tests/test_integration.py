@@ -29,7 +29,20 @@ ACCOUNT = {
         "gasExcluded": False,
     },
     "periodUsageAndCosts": {
-        "electricity": {"usageTotal": 9.8, "costsTotal": 3.71},
+        # Frank heeft pas 12 van de 24 uur binnen (zoals 14,9 i.p.v. 29,2 kWh).
+        "electricity": {
+            "usageTotal": 9.8,
+            "costsTotal": 3.71,
+            "items": [
+                {
+                    "from": f"2026-12-10T{h + 23 - 24 if h else 23:02d}:00:00.000Z",
+                    "till": None,
+                    "usage": 0.8 if h < 12 else None,
+                    "costs": 0.3,
+                }
+                for h in range(24)
+            ],
+        },
         "feedIn": {"usageTotal": 1.6, "costsTotal": -0.31},
         "gas": {"usageTotal": 4.2, "costsTotal": 7.14},
     },
@@ -185,10 +198,11 @@ async def test_live_ignores_first_reading_and_resets(hass: HomeAssistant, frank_
         await hass.async_block_till_done()
     assert live.today.import_kwh == pytest.approx(0.3)
 
-    # Volgende dag: dagteller weer op nul, maandteller loopt door.
+    # Volgende dag: dagteller weer op nul, maandteller loopt door, vandaag wordt gisteren.
     freezer.move_to("2026-12-12 23:00:01+00:00")
     live._midnight(datetime.fromisoformat("2026-12-13T00:00:01+01:00"))
     assert live.today.import_kwh == 0
+    assert live.yesterday.import_kwh == pytest.approx(0.3)
     assert live.this_month.import_kwh == pytest.approx(0.3)
 
 
@@ -215,6 +229,19 @@ async def test_login_flow_and_account(hass: HomeAssistant, frank_api) -> None:
     assert float(_state(hass, "yesterday_export_revenue").state) == pytest.approx(0.31)
     assert float(_state(hass, "yesterday_net").state) == pytest.approx(0.31 - 3.71 - 7.14)
     assert float(_state(hass, "previous_invoice").state) == pytest.approx(118.4)
+    # Onvolledige dag bij Frank is herkenbaar.
+    y = _state(hass, "yesterday_import_kwh")
+    assert y.attributes["complete"] is False
+    assert y.attributes["hours_with_data"] == 12
+    assert y.attributes["hours_sum"] == pytest.approx(9.6)
+
+    # Diagnose bevat het ruwe antwoord, zonder tokens of e-mailadres.
+    from custom_components.hafrank.diagnostics import async_get_config_entry_diagnostics
+
+    diag = await async_get_config_entry_diagnostics(hass, hass.config_entries.async_entries(DOMAIN)[0])
+    assert diag["entry"]["auth_token"] == "**REDACTED**"
+    assert diag["entry"]["email"] == "**REDACTED**"
+    assert diag["account_raw"]["periodUsageAndCosts"]["electricity"]["usageTotal"] == 9.8
     # Account-query stuurt het token mee.
     acc = [c for c in frank_api if "monthSummary" in c["query"]]
     assert acc and acc[0]["variables"] == {"site": "SITE1", "date": "2026-12-11"}

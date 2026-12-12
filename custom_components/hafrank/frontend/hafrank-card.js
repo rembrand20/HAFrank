@@ -214,8 +214,24 @@ class HAFrankCard extends HTMLElement {
         ['Teruglevering', v('yesterday_export_kwh'), 'kWh', v('yesterday_export_revenue'), '+', 'var(--cheap)'],
         ['Gas', v('yesterday_gas_m3'), 'm³', v('yesterday_gas_cost'), '−', 'var(--mid)'],
       ])}
+      ${this.yesterdayCheck()}
       <div class="note">Frank krijgt je verbruik via de netbeheerder; dat loopt ongeveer een dag achter.</div>
     </section>`;
+  }
+
+  yesterdayCheck() {
+    const s = this.e.account_yesterday_import_kwh;
+    if (!s) return '';
+    const hrs = s.attributes.hours_with_data;
+    const p1 = this.val('live_yesterday_import_kwh');
+    const lines = [];
+    if (s.attributes.complete === false) {
+      lines.push(`<b>Nog onvolledig:</b> Frank heeft ${hrs ?? 0} van de 24 uur van gisteren binnen. Het totaal loopt nog op.`);
+    }
+    if (p1 != null && p1 > 0) {
+      lines.push(`Je P1-meter mat gisteren ${num(p1, 1)} kWh verbruik.`);
+    }
+    return lines.length ? `<div class="note">${lines.join(' ')}</div>` : '';
   }
 
   yearHtml() {

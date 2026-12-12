@@ -207,7 +207,7 @@ class LiveSensor(SensorEntity):
         self._period = period
         self._fn = fn
         self._key = f"{period}_{key}"
-        self._attr_translation_key = self._key
+        self._attr_translation_key = f"p1_{self._key}" if period == "yesterday" else self._key
         self._attr_unique_id = f"{entry.entry_id}_live_{self._key}"
         self._attr_device_info = device(entry)
         self._attr_native_unit_of_measurement = unit
@@ -222,12 +222,16 @@ class LiveSensor(SensorEntity):
             self._attr_device_class = SensorDeviceClass.GAS
             self._attr_state_class = SensorStateClass.TOTAL_INCREASING
 
+        if period == "yesterday":
+            # Vaste waarde per dag: geen statistiek, alleen ter controle.
+            self._attr_state_class = None
+
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self._live.add_listener(self.async_write_ha_state))
 
     @property
     def native_value(self) -> float:
-        ledger = self._live.today if self._period == "today" else self._live.this_month
+        ledger = {"today": self._live.today, "yesterday": self._live.yesterday}.get(self._period, self._live.this_month)
         return round(self._fn(ledger), 4)
 
     @property
@@ -280,7 +284,7 @@ ACCOUNT_EXTRA = {
 
 class AccountSensor(CoordinatorEntity[AccountCoordinator], SensorEntity):
     _attr_has_entity_name = True
-    _unrecorded_attributes = frozenset({"months", "termijnen", "missing_months"})
+    _unrecorded_attributes = frozenset({"months", "termijnen", "missing_months", "hours"})
 
     def __init__(self, entry: HAFrankConfigEntry, key: str, unit: str | None) -> None:
         super().__init__(entry.runtime_data.account)  # type: ignore[arg-type]
@@ -323,6 +327,14 @@ class AccountSensor(CoordinatorEntity[AccountCoordinator], SensorEntity):
             attrs.update(year or {"contract_start_unknown": True})
         elif self._key.startswith("year_") and year:
             attrs.update({"start": year["start"], "end": year["end"]})
+        if self._key in ("yesterday_import_kwh", "yesterday_import_cost", "yesterday_net"):
+            d = self.coordinator.data
+            attrs["complete"] = d.get("yesterday_complete")
+            attrs["hours_with_data"] = d.get("yesterday_hours_with_data")
+            attrs["day_completeness"] = d.get("day_completeness")
+        if self._key == "yesterday_import_kwh":
+            attrs["hours_sum"] = self.coordinator.data.get("yesterday_hours_sum")
+            attrs["hours"] = self.coordinator.data.get("yesterday_hours")
         if self._key == "month_forecast":
             attrs["expected_costs_month"] = self.coordinator.data.get("expected_costs_month")
         if self._key == "current_invoice":
@@ -334,8 +346,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: HAFrankConfigEntry, add:
     entities: list[Entity] = [PriceSensor(entry, d) for d in PRICE_SENSORS]
     live = entry.runtime_data.live
     if live:
-        for period in ("today", "month"):
+        for period in ("today", "yesterday", "month"):
             for key, unit, fn in LIVE_SENSORS:
+                if period == "yesterday" and key not in ("import_kwh", "export_kwh", "net"):
+                    continue
                 kind = (
                     "gas"
                     if key.startswith("gas")

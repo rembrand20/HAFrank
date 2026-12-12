@@ -177,25 +177,25 @@
         "name": "Kosten t/m laatste meterstand"
       },
       "yesterday_import_kwh": {
-        "name": "Verbruik gisteren"
+        "name": "Verbruik gisteren (Frank)"
       },
       "yesterday_import_cost": {
-        "name": "Kosten stroom gisteren"
+        "name": "Kosten stroom gisteren (Frank)"
       },
       "yesterday_export_kwh": {
-        "name": "Teruglevering gisteren"
+        "name": "Teruglevering gisteren (Frank)"
       },
       "yesterday_export_revenue": {
-        "name": "Opbrengst teruglevering gisteren"
+        "name": "Opbrengst teruglevering gisteren (Frank)"
       },
       "yesterday_gas_m3": {
-        "name": "Gas gisteren"
+        "name": "Gas gisteren (Frank)"
       },
       "yesterday_gas_cost": {
-        "name": "Kosten gas gisteren"
+        "name": "Kosten gas gisteren (Frank)"
       },
       "yesterday_net": {
-        "name": "Saldo gisteren"
+        "name": "Saldo gisteren (Frank)"
       },
       "previous_invoice": {
         "name": "Vorige factuur"
@@ -226,6 +226,15 @@
       },
       "year_end": {
         "name": "Einde contractjaar"
+      },
+      "p1_yesterday_import_kwh": {
+        "name": "Verbruik gisteren (P1)"
+      },
+      "p1_yesterday_export_kwh": {
+        "name": "Teruglevering gisteren (P1)"
+      },
+      "p1_yesterday_net": {
+        "name": "Saldo gisteren (P1)"
       }
     },
     "binary_sensor": {

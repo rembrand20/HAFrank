@@ -53,11 +53,12 @@ query Account($site: String!, $date: String!) {
     expectedCosts
     lastMeterReadingDate
     gasExcluded
+    meterReadingDayCompleteness
   }
   periodUsageAndCosts(date: $date, siteReference: $site) {
-    electricity { usageTotal costsTotal }
-    feedIn { usageTotal costsTotal }
-    gas { usageTotal costsTotal }
+    electricity { usageTotal costsTotal items { from till usage costs } }
+    feedIn { usageTotal costsTotal items { from till usage costs } }
+    gas { usageTotal costsTotal items { from till usage costs } }
   }
   invoices(siteReference: $site) {
     allInvoices { startDate periodDescription totalAmount }

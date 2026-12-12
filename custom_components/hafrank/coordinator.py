@@ -76,6 +76,7 @@ class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Frank geeft alleen de lopende maand; eerdere maanden onthouden we zelf.
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"hafrank.{entry.entry_id}.months")
         self.history: dict[str, dict[str, Any]] = {}
+        self.last_raw: dict[str, Any] | None = None
 
     async def _async_setup(self) -> None:
         self.history = (await self._store.async_load() or {}).get("months", {})
@@ -99,6 +100,7 @@ class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise ConfigEntryAuthFailed(str(err)) from err
         except FrankError as err:
             raise UpdateFailed(str(err)) from err
+        self.last_raw = raw
         data = parse_account(raw)
         if remember_month(self.history, data):
             self._store.async_delay_save(lambda: {"months": self.history}, 10)
@@ -182,6 +184,11 @@ def parse_account(raw: dict[str, Any]) -> dict[str, Any]:
         p = usage.get(key) or {}
         return _num(p.get("usageTotal")), _num(p.get("costsTotal"))
 
+    def hours(key: str) -> list[dict[str, Any]]:
+        """Verbruik per uur zoals Frank het heeft; ontbrekende uren zijn nog niet binnen."""
+        items = (usage.get(key) or {}).get("items") or []
+        return [{"from": i.get("from"), "usage": _num(i.get("usage")), "costs": _num(i.get("costs"))} for i in items]
+
     imp_kwh, imp_cost = part("electricity")
     exp_kwh, exp_cost = part("feedIn")
     gas_m3, gas_cost = part("gas")
@@ -213,7 +220,16 @@ def parse_account(raw: dict[str, Any]) -> dict[str, Any]:
         if len(start) == 7 and amount is not None:
             termijnen[start] = round(termijnen.get(start, 0.0) + amount, 2)
 
+    imp_hours = hours("electricity")
+    with_data = sum(1 for h in imp_hours if h["usage"] is not None)
+
     return {
+        "yesterday_hours": imp_hours,
+        "yesterday_hours_with_data": with_data,
+        "yesterday_complete": with_data >= 23,  # 23 bij de overgang naar zomertijd
+        "yesterday_hours_sum": round(sum(h["usage"] or 0.0 for h in imp_hours), 3) if imp_hours else None,
+        "yesterday_export_hours": hours("feedIn"),
+        "day_completeness": ms.get("meterReadingDayCompleteness"),
         "termijnen": termijnen,
         "month_forecast": month_forecast(actual, expected_until, expected),
         "advance_payment": advance,
