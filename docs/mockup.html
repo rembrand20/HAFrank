@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>HAFrank mock-up</title>
+<meta name="claude:search" content="Mock-up van een Home Assistant-dashboardkaart voor dynamische stroomprijzen per kwartier, met een staafgrafiek van 96 kwartieren, de huidige prijs en de goedkoopste blokken. Een tweede kaart toont verbruik, teruglevering en of je vandaag in de plus of de min staat, plus een inlogscherm voor de integratie. Ziet eruit als een Home Assistant-dashboard in licht of donker thema.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fafafa,#111111);--card:light-dark(#ffffff,#1c1c1c);--ink:light-dark(#212121,#e1e1e1);--sub:light-dark(#727272,#9b9b9b);
+--line:light-dark(#e0e0e0,#2e2e2e);--pri:#03a9f4;--cheap:#43a047;--mid:light-dark(#9e9e9e,#6f6f6f);--dear:#ef6c00;--peak:#e53935;
+--chip:light-dark(#f1f1f1,#262626);--top:light-dark(#03a9f4,#101e24)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Roboto,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--top);color:#fff;padding:14px max(16px,3vw);display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header h1{font-size:20px;font-weight:400;margin:0;line-height:1.2}
+header span{font-size:13px;opacity:.85}
+main{max-width:1240px;margin:0 auto;padding:20px max(16px,3vw) 48px}
+.intro{max-width:70ch;margin:0 0 20px}
+.intro h2{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 10px;font-weight:500}
+.intro p{margin:0;color:var(--sub)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px;align-items:start}
+.wide{grid-column:1/-1}
+.card{background:var(--card);border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.12);border:1px solid var(--line);padding:16px}
+.card h3{margin:0;font-size:16px;font-weight:500;display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.card h3 small{font-weight:400;color:var(--sub);font-size:13px}
+.now{display:flex;gap:16px 28px;flex-wrap:wrap;align-items:flex-end;margin:12px 0 4px}
+.big{font-size:clamp(36px,6vw,52px);line-height:1;font-weight:500}
+.big sub{font-size:16px;font-weight:400;color:var(--sub);vertical-align:baseline;margin-left:4px}
+.badge{display:inline-block;padding:3px 10px;border-radius:99px;font-size:13px;font-weight:500;color:#fff}
+.stat{display:flex;gap:20px;flex-wrap:wrap}
+.stat div{font-size:13px;color:var(--sub)}.stat b{display:block;font-size:17px;color:var(--ink);font-weight:500}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 6px}
+button,.seg label{font:inherit;font-size:14px;min-height:36px;padding:6px 14px;border-radius:18px;border:1px solid var(--line);background:var(--chip);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--pri);border-color:var(--pri);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+.chart{position:relative;margin-top:8px}
+svg{display:block;width:100%;height:240px}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--card);font-size:13px;padding:6px 9px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-110%);display:none}
+.empty[hidden]{display:none}
+.empty{height:240px;display:grid;place-items:center;text-align:center;color:var(--sub);border:1px dashed var(--line);border-radius:8px;margin-top:8px;padding:16px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--sub);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.blocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin-top:14px}
+.blocks div{background:var(--chip);border-radius:8px;padding:10px 12px;font-size:13px;color:var(--sub)}
+.blocks b{display:block;color:var(--ink);font-size:16px;font-weight:500}
+.saldo{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:12px 0}
+.rows{display:grid;gap:8px;margin:8px 0 12px}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 5.5em;gap:10px;align-items:center;font-size:14px}
+.row .bar{height:12px;background:var(--chip);border-radius:6px;overflow:hidden}
+.row .bar span{display:block;height:100%;border-radius:6px}
+.row em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.src{font-size:13px;color:var(--sub);border-top:1px solid var(--line);padding-top:10px;margin-top:4px}
+.dlg{max-width:460px}
+.dlg h3{font-size:20px;font-weight:400}
+.field{margin:14px 0}
+.field label{display:block;font-size:13px;color:var(--sub);margin-bottom:4px}
+.field input,.field select{width:100%;font:inherit;font-size:16px;padding:12px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.check{display:flex;gap:10px;align-items:center;font-size:15px;min-height:44px}
+.check input{width:20px;height:20px}
+.steps{display:flex;gap:6px;font-size:13px;color:var(--sub);margin-top:6px;flex-wrap:wrap}
+.steps span{padding:2px 8px;border-radius:99px;background:var(--chip)}
+.steps .on{background:var(--pri);color:#fff}
+.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+.note{font-size:13px;color:var(--sub);margin-top:24px}
+.notes{margin-top:28px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px}
+.notes div{border-top:3px solid var(--pri);padding-top:10px}
+.notes h4{margin:0 0 4px;font-size:16px;font-weight:500}
+.notes p{margin:0;font-size:15px;color:var(--sub)}
+</style>
+</head>
+<body>
+<header><h1>Overzicht</h1><span>Home Assistant · mock-up van HAFrank</span></header>
+<main>
+<div class="intro">
+<h2>Kwartierprijzen van Frank, en of je vandaag in de plus staat</h2>
+<p>Zo zouden de kaarten eruitzien in je dashboard. De prijzen zijn de echte kwartierprijzen van zaterdag 12 december 2026, uit de API van Frank. Beweeg over de grafiek (of tik erop) voor de prijs per kwartier.</p>
+</div>
+
+<div class="grid">
+<section class="card wide" id="pricecard">
+<h3>Stroomprijs per kwartier <small id="daylabel">za 12 dec · nu 09:45–10:00</small></h3>
+<div class="now">
+<div><div class="big" id="nowp"></div></div>
+<div><span class="badge" id="nowb"></span><div style="font-size:13px;color:var(--sub);margin-top:6px" id="nowt"></div></div>
+<div class="stat" id="stats"></div>
+</div>
+<div class="tabs" role="group" aria-label="Dag">
+<button id="t-today" aria-pressed="true">Vandaag</button>
+<button id="t-tomorrow" aria-pressed="false">Morgen</button>
+<span style="flex:1"></span>
+<button id="m-all" aria-pressed="true">All-in</button>
+<button id="m-market" aria-pressed="false">Kale marktprijs</button>
+</div>
+<div class="chart" id="chartwrap"><svg id="chart" role="img" aria-label="Staafgrafiek van 96 kwartierprijzen"></svg><div class="tip" id="tip"></div></div>
+<div class="empty" id="empty" hidden>De prijzen voor morgen verschijnen rond 13:00.<br>De kaart ververst dan vanzelf.</div>
+<div class="legend"><span><i style="background:var(--cheap)"></i>goedkoopste kwart van de dag</span><span><i style="background:var(--mid)"></i>normaal</span><span><i style="background:var(--dear)"></i>duurste kwart</span><span><i style="background:var(--pri)"></i>nu</span></div>
+<div class="blocks" id="blocks"></div>
+</section>
+
+<section class="card">
+<h3>Saldo vandaag <small>live schatting</small></h3>
+<div class="saldo"><span class="big" id="net"></span><span class="badge" id="netb"></span></div>
+<div class="rows" id="rows"></div>
+<div class="src">Live berekend uit je P1-meter × de kwartierprijs van Frank. Bijgewerkt 09:47.</div>
+</section>
+
+<section class="card">
+<h3>Afrekening Frank <small>uit je account</small></h3>
+<div class="tabs" role="group" aria-label="Periode">
+<button id="p-y" aria-pressed="true">Gisteren</button>
+<button id="p-m" aria-pressed="false">Deze maand</button>
+<button id="p-l" aria-pressed="false">Vorige maand</button>
+</div>
+<div class="saldo"><span class="big" id="fnet"></span><span class="badge" id="fnetb"></span></div>
+<div class="rows" id="frows"></div>
+<div class="src">Officiële cijfers van Frank. Die komen via de netbeheerder en lopen ongeveer een dag achter.</div>
+</section>
+
+<section class="card dlg">
+<h3>Frank Energie toevoegen</h3>
+<div class="steps"><span class="on">1 Inloggen</span><span>2 Adres</span><span>3 P1-meter</span></div>
+<div class="field"><label for="em">E-mailadres van je Frank-account</label><input id="em" type="email" value="jij@voorbeeld.nl" autocomplete="off"></div>
+<div class="field"><label for="pw">Wachtwoord</label><input id="pw" type="password" value="geheimgeheim"></div>
+<label class="check"><input type="checkbox" id="po"> Alleen prijzen, zonder in te loggen</label>
+<div class="field"><label for="p1">Sensor voor live verbruik (stap 3)</label><select id="p1"><option>sensor.p1_meter_vermogen</option><option>sensor.dsmr_power_consumption</option><option>Geen, alleen cijfers van Frank</option></select></div>
+<div class="actions"><button>Annuleren</button><button aria-pressed="true">Verzenden</button></div>
+</section>
+</div>
+
+<p class="note">Verbruik, teruglevering en de bedragen in de saldokaarten zijn voorbeeldcijfers. Alleen de prijzen zijn echt.</p>
+
+<div class="notes">
+<div><h4>Prijskaart</h4><p>96 kwartieren, kleur ten opzichte van de dag zelf, de huidige kwartier gemarkeerd. Morgen staat klaar zodra Frank de prijzen publiceert, rond 13:00.</p></div>
+<div><h4>Goedkoopste blokken</h4><p>Het goedkoopste aaneengesloten uur en twee uur vanaf nu. Handig om een batterij, wasmachine of auto op te sturen.</p></div>
+<div><h4>Twee soorten saldo</h4><p>Live van je P1-meter voor vandaag, officieel van Frank voor gisteren en eerder. Frank zelf kan geen live verbruik geven.</p></div>
+</div>
+</main>
+<script>
+{
+const P=[[0.21507,0.04516,0.01815,0.11085],[0.19942,0.04188,0.01815,0.11085],[0.19444,0.04083,0.01815,0.11085],[0.18826,0.03953,0.01815,0.11085],[0.19754,0.04148,0.01815,0.11085],[0.19191,0.0403,0.01815,0.11085],[0.19265,0.04046,0.01815,0.11085],[0.18881,0.03965,0.01815,0.11085],[0.19164,0.04024,0.01815,0.11085],[0.18669,0.0392,0.01815,0.11085],[0.1827,0.03837,0.01815,0.11085],[0.18196,0.03821,0.01815,0.11085],[0.17936,0.03767,0.01815,0.11085],[0.17593,0.03695,0.01815,0.11085],[0.17508,0.03677,0.01815,0.11085],[0.17201,0.03612,0.01815,0.11085],[0.16846,0.03538,0.01815,0.11085],[0.16443,0.03453,0.01815,0.11085],[0.16631,0.03493,0.01815,0.11085],[0.16401,0.03444,0.01815,0.11085],[0.16374,0.03439,0.01815,0.11085],[0.16427,0.0345,0.01815,0.11085],[0.1642,0.03448,0.01815,0.11085],[0.16177,0.03397,0.01815,0.11085],[0.16237,0.0341,0.01815,0.11085],[0.16193,0.03401,0.01815,0.11085],[0.1658,0.03482,0.01815,0.11085],[0.1792,0.03763,0.01815,0.11085],[0.17616,0.03699,0.01815,0.11085],[0.17221,0.03616,0.01815,0.11085],[0.18872,0.03963,0.01815,0.11085],[0.19963,0.04192,0.01815,0.11085],[0.21037,0.04418,0.01815,0.11085],[0.21336,0.04481,0.01815,0.11085],[0.21393,0.04493,0.01815,0.11085],[0.21557,0.04527,0.01815,0.11085],[0.22,0.0462,0.01815,0.11085],[0.21491,0.04513,0.01815,0.11085],[0.21126,0.04436,0.01815,0.11085],[0.19948,0.04189,0.01815,0.11085],[0.21087,0.04428,0.01815,0.11085],[0.2001,0.04202,0.01815,0.11085],[0.19724,0.04142,0.01815,0.11085],[0.18448,0.03874,0.01815,0.11085],[0.19051,0.04001,0.01815,0.11085],[0.18755,0.03939,0.01815,0.11085],[0.18614,0.03909,0.01815,0.11085],[0.17823,0.03743,0.01815,0.11085],[0.18592,0.03904,0.01815,0.11085],[0.18333,0.0385,0.01815,0.11085],[0.18267,0.03836,0.01815,0.11085],[0.17763,0.0373,0.01815,0.11085],[0.177,0.03717,0.01815,0.11085],[0.17752,0.03728,0.01815,0.11085],[0.179,0.03759,0.01815,0.11085],[0.17741,0.03726,0.01815,0.11085],[0.18402,0.03864,0.01815,0.11085],[0.18555,0.03897,0.01815,0.11085],[0.1964,0.04124,0.01815,0.11085],[0.19875,0.04174,0.01815,0.11085],[0.18651,0.03917,0.01815,0.11085],[0.19844,0.04167,0.01815,0.11085],[0.20922,0.04394,0.01815,0.11085],[0.21079,0.04427,0.01815,0.11085],[0.20954,0.044,0.01815,0.11085],[0.21013,0.04413,0.01815,0.11085],[0.21235,0.04459,0.01815,0.11085],[0.20503,0.04306,0.01815,0.11085],[0.20583,0.04322,0.01815,0.11085],[0.2114,0.04439,0.01815,0.11085],[0.21215,0.04455,0.01815,0.11085],[0.20894,0.04388,0.01815,0.11085],[0.21368,0.04487,0.01815,0.11085],[0.21257,0.04464,0.01815,0.11085],[0.208,0.04368,0.01815,0.11085],[0.2001,0.04202,0.01815,0.11085],[0.19941,0.04188,0.01815,0.11085],[0.19601,0.04116,0.01815,0.11085],[0.1928,0.04049,0.01815,0.11085],[0.19675,0.04132,0.01815,0.11085],[0.19464,0.04087,0.01815,0.11085],[0.18314,0.03846,0.01815,0.11085],[0.17559,0.03687,0.01815,0.11085],[0.17874,0.03754,0.01815,0.11085],[0.17864,0.03751,0.01815,0.11085],[0.17806,0.03739,0.01815,0.11085],[0.17618,0.037,0.01815,0.11085],[0.17151,0.03602,0.01815,0.11085],[0.17742,0.03726,0.01815,0.11085],[0.17724,0.03722,0.01815,0.11085],[0.17633,0.03703,0.01815,0.11085],[0.17306,0.03634,0.01815,0.11085],[0.17491,0.03673,0.01815,0.11085],[0.17,0.0357,0.01815,0.11085],[0.16797,0.03527,0.01815,0.11085],[0.14994,0.03149,0.01815,0.11085]];
+const NOW=39;
+const allin=P.map(p=>p[0]+p[1]+p[2]+p[3]);
+const market=P.map(p=>p[0]);
+const st={day:'today',mode:'all'};
+const $=id=>document.getElementById(id);
+const eur=(v,d=3)=>'€ '+v.toFixed(d).replace('.',',');
+const tm=i=>String(Math.floor(i/4)).padStart(2,'0')+':'+String(i%4*15).padStart(2,'0');
+const sorted=[...allin].sort((a,b)=>a-b);
+const q1=sorted[24],q3=sorted[71];
+const col=v=>v<=q1?'var(--cheap)':v>=q3?'var(--dear)':'var(--mid)';
+const avg=allin.reduce((a,b)=>a+b,0)/96;
+
+function header(){
+  const v=allin[NOW];
+  $('nowp').innerHTML=eur(v)+'<sub>/kWh</sub>';
+  const b=$('nowb');
+  const cheaper=allin.filter(x=>x<v).length;
+  b.textContent=v<=q1?'Goedkoop':v>=q3?'Duur':'Normaal';
+  b.style.background=col(v);
+  $('nowt').textContent='Duurder dan '+Math.round(cheaper/96*100)+'% van de kwartieren vandaag';
+  const mn=Math.min(...allin),mx=Math.max(...allin);
+  $('stats').innerHTML=[['Laagste',eur(mn)+' om '+tm(allin.indexOf(mn))],['Hoogste',eur(mx)+' om '+tm(allin.indexOf(mx))],['Gemiddeld',eur(avg)]]
+    .map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('');
+  const best=n=>{let bi=NOW,bv=1e9;for(let i=NOW;i+n<=96;i++){const s=allin.slice(i,i+n).reduce((a,b)=>a+b,0)/n;if(s<bv){bv=s;bi=i}}return[bi,bv]};
+  const [a,av]=best(4),[c,cv]=best(8);
+  $('blocks').innerHTML=[['Goedkoopste uur vanaf nu',tm(a)+'–'+tm(a+4),av],['Goedkoopste 2 uur vanaf nu',tm(c)+'–'+tm(c+8),cv],['Volgende kwartier',tm(NOW+1),allin[NOW+1]]]
+    .map(([k,t,v])=>'<div>'+k+'<b>'+t+'</b>'+eur(v)+' /kWh</div>').join('');
+}
+
+const svg=$('chart'),tip=$('tip');
+function draw(){
+  const show=st.day==='today';
+  svg.style.display=show?'block':'none';$('empty').hidden=show;
+  if(!show)return;
+  const W=svg.clientWidth,H=240,L=44,B=22,T=8;
+  const d=st.mode==='all'?allin:market;
+  const mx=Math.ceil(Math.max(...d)*20)/20,lo=Math.max(Math.min(0,Math.floor(Math.min(...d)*20)/20),Math.floor(Math.min(...d)*20)/20-0.05),rg=mx-lo;
+  const bw=(W-L)/96;
+  let s='';
+  const n=Math.round(rg/0.05);for(let g=0;g<=n;g++){const v=lo+rg*g/n,y=T+(H-T-B)*(1-g/n);
+    s+=`<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-6}" y="${y+4}" text-anchor="end" font-size="11" fill="var(--sub)">${v.toFixed(2).replace('.',',')}</text>`}
+  d.forEach((v,i)=>{const h=Math.max((H-T-B)*(v-lo)/rg,1),x=L+i*bw;
+    const f=i===NOW?'var(--pri)':col(allin[i]);
+    s+=`<rect x="${x+.5}" y="${H-B-h}" width="${Math.max(bw-1,1)}" height="${h}" rx="1.5" fill="${f}" opacity="${i<NOW?0.45:1}"/>`});
+  for(let h=0;h<=24;h+=(W<520?6:3)){const x=L+h*4*bw;
+    s+=`<text x="${x}" y="${H-6}" text-anchor="${h===0?'start':h===24?'end':'middle'}" font-size="11" fill="var(--sub)">${String(h).padStart(2,'0')}:00</text>`}
+  const nx=L+NOW*bw+bw/2;
+  s+=`<line x1="${nx}" x2="${nx}" y1="${T}" y2="${H-B}" stroke="var(--pri)" stroke-dasharray="3 3"/>`;
+  svg.innerHTML=s;
+  svg.onpointermove=e=>{const r=svg.getBoundingClientRect(),i=Math.floor((e.clientX-r.left-L)/bw);
+    if(i<0||i>95){tip.style.display='none';return}
+    tip.style.display='block';tip.style.left=(e.clientX-r.left)+'px';tip.style.top=(e.clientY-r.top)+'px';
+    tip.textContent=tm(i)+'–'+tm(i+1)+'  '+eur(d[i])+(st.mode==='all'?' all-in':' kaal')};
+  svg.onpointerleave=()=>tip.style.display='none';
+}
+const ro=new ResizeObserver(draw);ro.observe($('chartwrap'));
+
+function rows(el,data){
+  const mx=Math.max(...data.map(r=>r[1]));
+  el.innerHTML=data.map(([k,kwh,e,c])=>`<div class="row"><span>${k}<br><small style="color:var(--sub)">${kwh.toFixed(1).replace('.',',')} kWh</small></span><div class="bar"><span style="width:${kwh/mx*100}%;background:${c}"></span></div><em>${e}</em></div>`).join('');
+}
+function saldo(n,b,v){
+  $(n).textContent=(v<0?'− ':'+ ')+eur(Math.abs(v),2);
+  const x=$(b);x.textContent=v<0?'Je staat in de min':'Je staat in de plus';x.style.background=v<0?'var(--dear)':'var(--cheap)';
+}
+// voorbeeldverbruik per kwartier tot nu (winterdag, weinig zon)
+let use=0,cost=0,feed=0,earn=0;
+for(let i=0;i<=NOW;i++){
+  const u=0.055+(i>=28&&i<=34?0.16:0)+(i>=36?0.07:0)+((i*7)%5)*0.004;
+  const f=i>=37?0.02*(i-36):0;
+  use+=u;cost+=u*allin[i];feed+=f;earn+=f*market[i];
+}
+saldo('net','netb',earn-cost);
+rows($('rows'),[['Verbruik',use,'− '+eur(cost,2),'var(--dear)'],['Teruglevering',feed,'+ '+eur(earn,2),'var(--cheap)']]);
+
+const F={y:[9.8,3.71,1.6,0.31],m:[118.4,44.62,21.5,4.18],l:[312.0,112.40,96.3,21.05]};
+function fr(k){
+  const [u,c,f,e]=F[k];saldo('fnet','fnetb',e-c);
+  rows($('frows'),[['Verbruik',u,'− '+eur(c,2),'var(--dear)'],['Teruglevering',f,'+ '+eur(e,2),'var(--cheap)']]);
+  ['y','m','l'].forEach(x=>$('p-'+x).setAttribute('aria-pressed',x===k));
+}
+['y','m','l'].forEach(k=>$('p-'+k).onclick=()=>fr(k));fr('y');
+
+function set(k,v){st[k]=v;
+  $('t-today').setAttribute('aria-pressed',st.day==='today');$('t-tomorrow').setAttribute('aria-pressed',st.day==='tomorrow');
+  $('m-all').setAttribute('aria-pressed',st.mode==='all');$('m-market').setAttribute('aria-pressed',st.mode==='market');
+  $('daylabel').textContent=st.day==='today'?'za 12 dec · nu 09:45–10:00':'zo 13 dec';draw()}
+$('t-today').onclick=()=>set('day','today');$('t-tomorrow').onclick=()=>set('day','tomorrow');
+$('m-all').onclick=()=>set('mode','all');$('m-market').onclick=()=>set('mode','market');
+$('po').onchange=e=>{['em','pw'].forEach(id=>$(id).disabled=e.target.checked)};
+header();draw();
+}
+</script>
+</body>
+</html>
