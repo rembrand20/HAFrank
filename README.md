@@ -6,7 +6,7 @@ Home Assistant-integratie met dashboardkaart voor **Frank Energie**:
 - gasprijs;
 - goedkoopste uur en goedkoopste twee uur, plus een schakelaar "stroom nu goedkoop" voor automatiseringen;
 - **live saldo** van vandaag en deze maand, berekend uit je P1-meter (HomeWizard) × de kwartierprijs: sta je in de plus of in de min?
-- na inloggen: je **voorschot**, de verwachte kosten deze maand, of je verwacht **terug te krijgen of bij te betalen**, het officiële verbruik van gisteren en je facturen.
+- na inloggen: net als in de Frank-app **verwacht, werkelijk en het verschil** deze maand (terugkrijgen of bijbetalen), het officiële verbruik van gisteren en je facturen.
 
 [Voorstel](docs/voorstel.md) · [Mock-up](docs/mockup.html)
 
