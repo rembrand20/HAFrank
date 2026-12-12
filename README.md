@@ -64,7 +64,8 @@ Weet je wat Frank je vanaf 2027 betaalt? Stel de opslag in via de integratie →
 | Gasprijs | all-in per m³ |
 | Stroom nu goedkoop (binair) | aan in het goedkoopste kwart van de dag |
 | Verbruik / teruglevering / gas / kosten / saldo vandaag en deze maand | live, uit je P1-meter |
-| Voorschot, verwachte kosten deze maand, verwacht terug (+) of bijbetalen (−) | uit je Frank-account |
+| Verwacht, werkelijk en verschil deze maand (− = terugkrijgen) | uit je Frank-account, t/m de laatste meterstand |
+| Voorschot | uit je Frank-account (nog te controleren) |
 | Verbruik / teruglevering / gas / saldo gisteren | officieel, uit je Frank-account |
 | Vorige en huidige factuur | uit je Frank-account |
 

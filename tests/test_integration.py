@@ -21,8 +21,9 @@ NOW = "2026-12-12 08:50:00+00:00"  # 09:50 in Nederland
 ACCOUNT = {
     "me": {"advancedPaymentAmount": 120.0},
     "monthSummary": {
-        "actualCostsUntilLastMeterReadingDate": 41.2,
-        "expectedCostsUntilLastMeterReadingDate": 43.0,
+        # Getallen uit de Frank-app, t/m 11 december 2026.
+        "actualCostsUntilLastMeterReadingDate": 166.74,
+        "expectedCostsUntilLastMeterReadingDate": 239.71,
         "expectedCosts": 131.5,
         "lastMeterReadingDate": "2026-12-11",
         "gasExcluded": False,
@@ -203,7 +204,9 @@ async def test_login_flow_and_account(hass: HomeAssistant, frank_api) -> None:
     await hass.async_block_till_done()
 
     assert float(_state(hass, "advance_payment").state) == 120.0
-    assert float(_state(hass, "expected_settlement").state) == pytest.approx(120.0 - 131.5)
+    # Zelfde verschil als de Frank-app: € -72,97
+    assert float(_state(hass, "month_difference").state) == pytest.approx(-72.97)
+    assert float(_state(hass, "actual_costs_until_reading").state) == pytest.approx(166.74)
     assert float(_state(hass, "yesterday_export_revenue").state) == pytest.approx(0.31)
     assert float(_state(hass, "yesterday_net").state) == pytest.approx(0.31 - 3.71 - 7.14)
     assert float(_state(hass, "previous_invoice").state) == pytest.approx(118.4)

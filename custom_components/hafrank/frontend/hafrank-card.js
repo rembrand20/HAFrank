@@ -93,7 +93,7 @@ class HAFrankCard extends HTMLElement {
   render() {
     const price = this.e.electricity_price;
     const hasLive = !!this.e.live_today_net;
-    const hasAcc = !!this.e.account_expected_settlement;
+    const hasAcc = !!this.e.account_month_difference;
     let html = `<style>${CSS}</style><ha-card>`;
     if (!price) {
       html += `<h2>${esc(this.config.title || 'Frank Energie')}</h2><p class="note">Geen HAFrank-sensoren gevonden. Is de integratie ingesteld?</p></ha-card>`;
@@ -186,22 +186,24 @@ class HAFrankCard extends HTMLElement {
 
   accountHtml() {
     const v = (k) => this.val('account_' + k);
-    const set = v('expected_settlement');
-    const s = this.e.account_expected_settlement;
-    const reading = s?.attributes.last_meter_reading;
+    const diff = v('month_difference');
+    const reading = this.e.account_month_difference?.attributes.last_meter_reading;
+    const until = reading ? new Date(reading).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' }) : 'laatste meterstand';
     let verdict = '';
-    if (set != null) {
-      verdict = `<div class="saldo"><span class="big">${eur(Math.abs(set))}</span><span class="badge" style="background:${set >= 0 ? 'var(--cheap)' : 'var(--dear)'}">${set >= 0 ? 'Verwacht terug' : 'Verwacht bijbetalen'}</span></div>`;
+    if (diff != null) {
+      const back = diff <= 0;
+      verdict = `<div class="saldo"><span class="big">${back ? '−' : '+'} ${eur(Math.abs(diff))}</span><span class="badge" style="background:${back ? 'var(--cheap)' : 'var(--dear)'}">${back ? 'Je krijgt terug' : 'Je betaalt bij'}</span></div>`;
     }
     return `<section>
-      <h2>Afrekening Frank<small>deze maand, uit je account</small></h2>
+      <h2>Deze maand bij Frank<small>t/m ${until}</small></h2>
       ${verdict}
       <div class="kv">
-        <span>Voorschot</span><span>${eur(v('advance_payment'))}</span>
-        <span>Verwachte kosten</span><span>${eur(v('expected_costs_month'))}</span>
-        <span>Kosten t/m ${reading ? new Date(reading).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) : 'laatste meterstand'}</span><span>${eur(v('actual_costs_until_reading'))}</span>
+        <span>Verwacht</span><span>${eur(v('expected_costs_until_reading'))}</span>
+        <span>Werkelijk</span><span>${eur(v('actual_costs_until_reading'))}</span>
+        <span>Termijnfactuur deze maand</span><span>${eur(v('current_invoice'))}</span>
         <span>Vorige factuur</span><span>${eur(v('previous_invoice'))}</span>
       </div>
+      <div class="note">Het verschil wordt twee maanden later met je factuur verrekend.</div>
       <h2 style="margin-top:14px">Gisteren<small>officieel</small></h2>
       ${this.saldoHtml(v('yesterday_net'))}
       ${this.rows([

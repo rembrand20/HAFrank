@@ -157,9 +157,6 @@
       "actual_costs_until_reading": {
         "name": "Kosten t/m laatste meterstand"
       },
-      "expected_settlement": {
-        "name": "Verwacht terug (+) of bijbetalen (−)"
-      },
       "yesterday_import_kwh": {
         "name": "Verbruik gisteren"
       },
@@ -186,6 +183,12 @@
       },
       "current_invoice": {
         "name": "Huidige factuur"
+      },
+      "expected_costs_until_reading": {
+        "name": "Verwachte kosten t/m laatste meterstand"
+      },
+      "month_difference": {
+        "name": "Verschil deze maand (− = terug)"
       }
     },
     "binary_sensor": {

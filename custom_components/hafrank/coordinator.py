@@ -112,7 +112,11 @@ def parse_account(raw: dict[str, Any]) -> dict[str, Any]:
 
     advance = _num(me.get("advancedPaymentAmount"))
     expected = _num(ms.get("expectedCosts"))
-    settlement = advance - expected if advance is not None and expected is not None else None
+    # Zoals in de Frank-app: verschil = werkelijk − verwacht, t/m de laatste meterstand.
+    # Negatief = je hebt te veel betaald en krijgt het terug (verrekend twee maanden later).
+    actual = _num(ms.get("actualCostsUntilLastMeterReadingDate"))
+    expected_until = _num(ms.get("expectedCostsUntilLastMeterReadingDate"))
+    difference = actual - expected_until if actual is not None and expected_until is not None else None
 
     yesterday_net = None
     if imp_cost is not None:
@@ -128,10 +132,10 @@ def parse_account(raw: dict[str, Any]) -> dict[str, Any]:
     return {
         "advance_payment": advance,
         "expected_costs_month": expected,
-        "actual_costs_until_reading": _num(ms.get("actualCostsUntilLastMeterReadingDate")),
-        "expected_costs_until_reading": _num(ms.get("expectedCostsUntilLastMeterReadingDate")),
+        "actual_costs_until_reading": actual,
+        "expected_costs_until_reading": expected_until,
         "last_meter_reading": ms.get("lastMeterReadingDate"),
-        "expected_settlement": settlement,
+        "month_difference": difference,
         "yesterday_import_kwh": imp_kwh,
         "yesterday_import_cost": imp_cost,
         "yesterday_export_kwh": exp_kwh,

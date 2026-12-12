@@ -157,9 +157,6 @@
       "actual_costs_until_reading": {
         "name": "Costs until last meter reading"
       },
-      "expected_settlement": {
-        "name": "Expected refund (+) or extra payment (−)"
-      },
       "yesterday_import_kwh": {
         "name": "Imported yesterday"
       },
@@ -186,6 +183,12 @@
       },
       "current_invoice": {
         "name": "Current invoice"
+      },
+      "expected_costs_until_reading": {
+        "name": "Expected costs until last meter reading"
+      },
+      "month_difference": {
+        "name": "Difference this month (− = refund)"
       }
     },
     "binary_sensor": {
