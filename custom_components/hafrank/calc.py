@@ -102,3 +102,118 @@ def meter_delta(previous: float | None, current: float, limit: float) -> float:
     if delta <= 0 or delta > limit:
         return 0.0
     return delta
+
+
+# ---------------------------------------------------------------- contractjaar
+
+
+def _anniversary(start: date, year: int) -> date:
+    """Verjaardag van de startdatum in `year` (29 februari wordt 28 februari)."""
+    try:
+        return start.replace(year=year)
+    except ValueError:
+        return start.replace(year=year, day=28)
+
+
+def contract_year(start: date, today: date) -> tuple[date, date]:
+    """Begin en einde (exclusief) van het contractjaar waar `today` in valt."""
+    begin = _anniversary(start, today.year)
+    if begin > today:
+        begin = _anniversary(start, today.year - 1)
+    return begin, _anniversary(start, begin.year + 1)
+
+
+def month_key(d: date) -> str:
+    return f"{d.year:04d}-{d.month:02d}"
+
+
+def months_between(begin: date, end: date) -> list[str]:
+    """Maanden van het contractjaar: vanaf de maand van `begin` tot de maand van `end`.
+    Begint je contract halverwege een maand, dan telt die maand bij het jaar dat erin begint."""
+    out, y, m = [], begin.year, begin.month
+    stop = date(end.year, end.month, 1)
+    while date(y, m, 1) < stop:
+        out.append(f"{y:04d}-{m:02d}")
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def add_months(key: str, n: int) -> str:
+    y, m = int(key[:4]), int(key[5:7]) + n
+    while m > 12:
+        y, m = y + 1, m - 12
+    while m < 1:
+        y, m = y - 1, m + 12
+    return f"{y:04d}-{m:02d}"
+
+
+def month_forecast(actual: float | None, expected_until: float | None, expected_month: float | None) -> float | None:
+    """Verwacht verschil aan het einde van de maand, als de rest van de maand
+    net zo verloopt als tot nu toe (werkelijk/verwacht blijft gelijk)."""
+    if actual is None or not expected_until or expected_month is None:
+        return None
+    return expected_month * (actual / expected_until) - expected_month
+
+
+def year_summary(
+    begin: date,
+    end: date,
+    current_month: str,
+    stored: dict[str, dict],
+    manual: dict[str, float],
+    forecast: float | None,
+    termijnen: dict[str, float] | None = None,
+) -> dict:
+    """Som van de maandverschillen in het contractjaar.
+
+    Frank verrekent het verschil van maand M op de factuur van maand M+2.
+    Negatief = terugkrijgen (zelfde teken als de Frank-app).
+    """
+    termijnen = termijnen or {}
+    months = []
+    total = settled = pending = 0.0
+    missing = []
+    for key in months_between(begin, end):
+        if key > current_month:
+            break
+        rec = stored.get(key) or {}
+        if rec.get("final") and rec.get("difference") is not None:
+            value, source = rec["difference"], "frank"
+        elif key in manual:
+            value, source = manual[key], "handmatig"
+        elif rec.get("difference") is not None:
+            value, source = rec["difference"], "frank" if key == current_month else "frank (onvolledig)"
+        else:
+            value, source = None, None
+            missing.append(key)
+        is_settled = add_months(key, 2) <= current_month
+        if value is not None:
+            total += value
+            if is_settled:
+                settled += value
+            else:
+                pending += value
+        months.append(
+            {
+                "month": key,
+                "difference": None if value is None else round(value, 2),
+                "source": source,
+                "settled": is_settled,
+                "current": key == current_month,
+                "termijn": termijnen.get(key),
+            }
+        )
+    with_forecast = None
+    if forecast is not None:
+        cur = next((m["difference"] or 0.0 for m in months if m["current"]), 0.0)
+        with_forecast = total - cur + forecast
+    return {
+        "start": begin.isoformat(),
+        "end": end.isoformat(),
+        "total": round(total, 2),
+        "settled": round(settled, 2),
+        "pending": round(pending, 2),
+        "total_with_forecast": None if with_forecast is None else round(with_forecast, 2),
+        "missing_months": missing,
+        "months": months,
+    }

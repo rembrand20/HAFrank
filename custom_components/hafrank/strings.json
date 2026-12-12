@@ -57,6 +57,12 @@
     "step": {
       "init": {
         "title": "HAFrank settings",
+        "menu_options": {
+          "meters": "P1 meter and feed-in",
+          "contract": "Contract year and earlier months"
+        }
+      },
+      "meters": {
         "description": "Choose the meter totals of your P1 meter (HomeWizard is suggested automatically). HAFrank then calculates per quarter hour what you pay and get back today. Leave empty to skip.",
         "data": {
           "import_sensor": "Electricity imported (total, kWh)",
@@ -64,7 +70,20 @@
           "gas_sensor": "Gas (total, m³)",
           "feed_in_mode": "Feed-in compensation",
           "feed_in_markup": "Markup on market price for feed-in"
+        },
+        "title": "Live balance from your P1 meter"
+      },
+      "contract": {
+        "title": "Contract year",
+        "description": "Your annual settlement comes at the end of your contract year. Frank reports delivery start: {api_start}. Change it if your contract year runs differently.",
+        "data": {
+          "contract_start": "Contract start"
         }
+      },
+      "months": {
+        "title": "Earlier months",
+        "description": "Contract year {start} to {end}. Enter the monthly **Difference** from the Frank app (negative = refund). Months HAFrank has seen itself can stay empty.",
+        "data": {}
       }
     }
   },
@@ -189,6 +208,24 @@
       },
       "month_difference": {
         "name": "Difference this month (− = refund)"
+      },
+      "month_forecast": {
+        "name": "Forecast difference end of month"
+      },
+      "year_total": {
+        "name": "Difference this contract year"
+      },
+      "year_settled": {
+        "name": "Already settled this contract year"
+      },
+      "year_pending": {
+        "name": "Still to be settled"
+      },
+      "year_forecast": {
+        "name": "Forecast difference contract year"
+      },
+      "year_end": {
+        "name": "End of contract year"
       }
     },
     "binary_sensor": {

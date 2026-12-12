@@ -1,7 +1,7 @@
 /* HAFrank dashboardkaart. Wordt automatisch geladen door de integratie.
  *
  * type: custom:hafrank-card
- * show: [prices, live, account]   # optioneel, standaard alles wat beschikbaar is
+ * show: [prices, live, account, year]   # optioneel, standaard alles wat beschikbaar is
  * title: Frank Energie            # optioneel
  */
 const CSS = `
@@ -41,6 +41,7 @@ svg{display:block;width:100%;height:200px}
 const eur = (v, d = 2) => (v == null || isNaN(v) ? '–' : '€ ' + Number(v).toFixed(d).replace('.', ','));
 const num = (v, d = 1) => (v == null || isNaN(v) ? '–' : Number(v).toFixed(d).replace('.', ','));
 const hm = (iso) => new Date(iso).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+const signed = (v) => (v == null || isNaN(v) ? '–' : (v < 0 ? '− ' : '+ ') + eur(Math.abs(v)));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 class HAFrankCard extends HTMLElement {
@@ -200,11 +201,13 @@ class HAFrankCard extends HTMLElement {
       <div class="kv">
         <span>Verwacht</span><span>${eur(v('expected_costs_until_reading'))}</span>
         <span>Werkelijk</span><span>${eur(v('actual_costs_until_reading'))}</span>
+        <span>Prognose verschil einde maand</span><span>${signed(v('month_forecast'))}</span>
         <span>Termijnfactuur deze maand</span><span>${eur(v('current_invoice'))}</span>
         <span>Vorige factuur</span><span>${eur(v('previous_invoice'))}</span>
       </div>
       <div class="note">Het verschil wordt twee maanden later met je factuur verrekend.</div>
-      <h2 style="margin-top:14px">Gisteren<small>officieel</small></h2>
+    </section>${this.yearHtml()}<section>
+      <h2>Gisteren<small>officieel</small></h2>
       ${this.saldoHtml(v('yesterday_net'))}
       ${this.rows([
         ['Stroom', v('yesterday_import_kwh'), 'kWh', v('yesterday_import_cost'), '−', 'var(--dear)'],
@@ -212,6 +215,45 @@ class HAFrankCard extends HTMLElement {
         ['Gas', v('yesterday_gas_m3'), 'm³', v('yesterday_gas_cost'), '−', 'var(--mid)'],
       ])}
       <div class="note">Frank krijgt je verbruik via de netbeheerder; dat loopt ongeveer een dag achter.</div>
+    </section>`;
+  }
+
+  yearHtml() {
+    if (!this.show('year')) return '';
+    const s = this.e.account_year_total;
+    if (!s) return '';
+    const a = s.attributes;
+    if (a.contract_start_unknown) {
+      return `<section><h2>Dit contractjaar</h2><p class="note">Start van je contract onbekend. Vul hem in via de integratie → Configureren → Contractjaar.</p></section>`;
+    }
+    const d = (iso) => new Date(iso).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' });
+    const endIncl = new Date(new Date(a.end).getTime() - 864e5);
+    const months = a.months || [];
+    const mx = Math.max(1, ...months.map((m) => Math.abs(m.difference || 0)));
+    const label = (k) => new Date(k + '-01').toLocaleDateString('nl-NL', { month: 'short', year: '2-digit' });
+    const rows = months
+      .map((m) => {
+        const v = m.difference;
+        const color = v == null ? 'transparent' : v <= 0 ? 'var(--cheap)' : 'var(--dear)';
+        const tag = m.current ? 'loopt nog' : m.settled ? 'verrekend' : 'nog te verrekenen';
+        return `<div class="row"><span>${label(m.month)}<br><small>${v == null ? 'niet ingevuld' : tag}</small></span><div class="bar"><span style="width:${v == null ? 0 : (Math.abs(v) / mx) * 100}%;background:${color};opacity:${m.settled ? 0.55 : 1}"></span></div><em>${v == null ? '–' : signed(v)}</em></div>`;
+      })
+      .join('');
+    const tot = this.val('account_year_total');
+    const back = tot <= 0;
+    const fc = this.val('account_year_forecast');
+    return `<section>
+      <h2>Dit contractjaar<small>${d(a.start)} t/m ${d(endIncl)}</small></h2>
+      <div class="saldo"><span class="big">${back ? '−' : '+'} ${eur(Math.abs(tot))}</span><span class="badge" style="background:${back ? 'var(--cheap)' : 'var(--dear)'}">${back ? 'Tot nu terug' : 'Tot nu bijbetalen'}</span></div>
+      <div class="kv">
+        <span>Al verrekend</span><span>${signed(a.settled)}</span>
+        <span>Nog te verrekenen</span><span>${signed(a.pending)}</span>
+        ${fc != null ? `<span>Incl. prognose deze maand</span><span>${signed(fc)}</span>` : ''}
+        <span>Jaarafrekening</span><span>na ${d(endIncl)}</span>
+      </div>
+      <div style="margin-top:10px">${rows}</div>
+      ${a.missing_months && a.missing_months.length ? `<div class="note">${a.missing_months.length} maand(en) niet ingevuld. Neem ze over uit de Frank-app via de integratie → Configureren → Contractjaar.</div>` : ''}
+      <div class="note">Negatief = terugkrijgen. Frank verrekent elk maandverschil twee maanden later. De jaarafrekening kan nog afwijken, bijvoorbeeld door saldering van je zonnepanelen.</div>
     </section>`;
   }
 

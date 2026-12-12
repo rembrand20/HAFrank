@@ -24,7 +24,7 @@ ACCOUNT = {
         # Getallen uit de Frank-app, t/m 11 december 2026.
         "actualCostsUntilLastMeterReadingDate": 166.74,
         "expectedCostsUntilLastMeterReadingDate": 239.71,
-        "expectedCosts": 131.5,
+        "expectedCosts": 636.45,
         "lastMeterReadingDate": "2026-12-11",
         "gasExcluded": False,
     },
@@ -33,7 +33,12 @@ ACCOUNT = {
         "feedIn": {"usageTotal": 1.6, "costsTotal": -0.31},
         "gas": {"usageTotal": 4.2, "costsTotal": 7.14},
     },
+    "userSites": [{"reference": "SITE1", "deliveryStartDate": "2026-03-01"}],
     "invoices": {
+        "allInvoices": [
+            {"startDate": "2026-11-01", "periodDescription": "November 2026", "totalAmount": 118.4},
+            {"startDate": "2026-12-01", "periodDescription": "December 2026", "totalAmount": 636.45},
+        ],
         "previousPeriodInvoice": {"startDate": "2026-11-01", "periodDescription": "November 2026", "totalAmount": 118.4},
         "currentPeriodInvoice": {"startDate": "2026-12-01", "periodDescription": "December 2026", "totalAmount": 120.0},
     },
@@ -60,6 +65,8 @@ def frank_api(aioclient_mock: AiohttpClientMocker, prices_response: dict) -> lis
                 if ok
                 else {"data": None, "errors": [{"message": "user-error:password-invalid"}]}
             )
+        elif "monthSummary" in q:
+            body = {"data": ACCOUNT}
         elif "userSites" in q:
             body = {
                 "data": {
@@ -73,8 +80,6 @@ def frank_api(aioclient_mock: AiohttpClientMocker, prices_response: dict) -> lis
                     ]
                 }
             }
-        elif "monthSummary" in q:
-            body = {"data": ACCOUNT}
         else:
             body = {"data": None, "errors": [{"message": "Graphql validation error"}]}
         return AiohttpClientMockResponse("post", url, json=body)
@@ -213,3 +218,67 @@ async def test_login_flow_and_account(hass: HomeAssistant, frank_api) -> None:
     # Account-query stuurt het token mee.
     acc = [c for c in frank_api if "monthSummary" in c["query"]]
     assert acc and acc[0]["variables"] == {"site": "SITE1", "date": "2026-12-11"}
+
+
+@pytest.mark.freeze_time(NOW)
+async def test_contract_year_and_earlier_months(hass: HomeAssistant, frank_api) -> None:
+    """Contractjaar uit Frank's leverdatum; eerdere maanden handmatig uit de app."""
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "login"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"email": "jij@voorbeeld.nl", "password": "goed"})
+    await hass.config_entries.flow.async_configure(result["flow_id"], {"feed_in_mode": "auto", "feed_in_markup": 0.0})
+    await hass.async_block_till_done()
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+
+    total = _state(hass, "year_total")
+    assert total.attributes["start"] == "2026-03-01"
+    assert total.attributes["end"] == "2027-03-01"
+    assert float(total.state) == pytest.approx(-72.97)  # alleen december is bekend
+    assert total.attributes["missing_months"] == [f"2026-{m:02d}" for m in range(3, 12)]
+    assert _state(hass, "year_end").state == "2027-02-28"
+    forecast = float(_state(hass, "month_forecast").state)
+    assert forecast == pytest.approx(636.45 * 166.74 / 239.71 - 636.45, abs=0.01)
+    assert _state(hass, "current_invoice").attributes["termijnen"]["2026-12"] == 636.45
+
+    # Eerdere maanden invullen via Configureren -> Contractjaar.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.MENU
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "contract"})
+    assert result["step_id"] == "contract"
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"contract_start": "2026-03-01"})
+    assert result["step_id"] == "months"
+    earlier = {f"2026-{m:02d}": -10.0 for m in range(3, 12)}
+    earlier["2026-07"] = 25.5  # een maand bijbetalen
+    result = await hass.config_entries.options.async_configure(result["flow_id"], earlier)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["contract_start"] is None  # gelijk aan Frank, dus niet overschreven
+    await hass.async_block_till_done()
+
+    total = _state(hass, "year_total")
+    expected = sum(earlier.values()) - 72.97
+    assert float(total.state) == pytest.approx(expected, abs=0.01)
+    assert total.attributes["missing_months"] == []
+    # Verrekend: maart t/m oktober (oktober op de factuur van december).
+    settled = sum(v for k, v in earlier.items() if k <= "2026-10")
+    assert float(_state(hass, "year_settled").state) == pytest.approx(settled, abs=0.01)
+    assert float(_state(hass, "year_pending").state) == pytest.approx(earlier["2026-11"] - 72.97, abs=0.01)
+    assert float(_state(hass, "year_forecast").state) == pytest.approx(expected + 72.97 + forecast, abs=0.02)
+    # Meterinstellingen zijn behouden.
+    assert entry.options["feed_in_mode"] == "auto"
+
+
+def test_remember_month() -> None:
+    from custom_components.hafrank.coordinator import remember_month
+
+    hist: dict = {}
+    assert remember_month(hist, {"last_meter_reading": "2026-11-29", "month_difference": -30.0})
+    assert hist["2026-11"]["final"] is False
+    assert remember_month(hist, {"last_meter_reading": "2026-11-30", "month_difference": -35.0})
+    assert hist["2026-11"]["final"] is True
+    # Nieuwe maand: november blijft staan.
+    assert remember_month(hist, {"last_meter_reading": "2026-12-02", "month_difference": -5.0})
+    assert hist["2026-11"]["difference"] == -35.0
+    # Een oudere, onvolledige stand overschrijft een afgesloten maand niet.
+    assert not remember_month(hist, {"last_meter_reading": "2026-11-15", "month_difference": 99.0})
+    assert hist["2026-11"]["difference"] == -35.0

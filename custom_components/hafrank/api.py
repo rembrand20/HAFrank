@@ -40,7 +40,7 @@ mutation Renew($authToken: String!, $refreshToken: String!) {
 
 Q_SITES = """
 query Sites {
-  userSites { reference status segments address { addressFormatted } }
+  userSites { reference status segments deliveryStartDate deliveryEndDate address { addressFormatted } }
 }
 """
 
@@ -60,9 +60,11 @@ query Account($site: String!, $date: String!) {
     gas { usageTotal costsTotal }
   }
   invoices(siteReference: $site) {
+    allInvoices { startDate periodDescription totalAmount }
     previousPeriodInvoice { startDate periodDescription totalAmount }
     currentPeriodInvoice { startDate periodDescription totalAmount }
   }
+  userSites { reference deliveryStartDate }
 }
 """
 

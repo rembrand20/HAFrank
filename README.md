@@ -35,10 +35,23 @@ Optioneel:
 ```yaml
 type: custom:hafrank-card
 title: Stroom
-show: [prices, live, account]   # kies welke delen je wilt zien
+show: [prices, live, account, year]   # kies welke delen je wilt zien
 ```
 
 De kaart zoekt de HAFrank-sensoren zelf op, ook als je ze een andere naam geeft.
+
+## Contractjaar en jaarafrekening
+
+Frank verrekent elke maand het **verschil** tussen verwacht en werkelijk, twee maanden later op je termijnfactuur. Aan het eind van je contractjaar volgt de jaarafrekening. HAFrank telt alle maandverschillen van je contractjaar op:
+
+- **Verschil dit contractjaar**: de som tot nu toe (negatief = terugkrijgen, net als in de app);
+- **Al verrekend** en **nog te verrekenen** (de laatste twee maanden staan nog niet op een factuur);
+- **Prognose**: het jaartotaal als de lopende maand net zo eindigt als hij nu gaat;
+- **Einde contractjaar**: de datum waarna de jaarafrekening komt.
+
+Het contractjaar begint op je leverdatum bij Frank, die HAFrank zelf ophaalt. Loopt jouw contractjaar anders, pas het dan aan via de integratie → **Configureren** → *Contractjaar en eerdere maanden*.
+
+Frank's API geeft alleen de **lopende maand**. HAFrank onthoudt daarom vanaf de installatie elke maand zelf. Maanden van vóór de installatie vul je eenmalig in op hetzelfde scherm: neem per maand het **Verschil** over uit de Frank-app.
 
 ## Teruglevering en het einde van salderen
 
@@ -66,6 +79,8 @@ Weet je wat Frank je vanaf 2027 betaalt? Stel de opslag in via de integratie →
 | Verbruik / teruglevering / gas / kosten / saldo vandaag en deze maand | live, uit je P1-meter |
 | Verwacht, werkelijk en verschil deze maand (− = terugkrijgen) | uit je Frank-account, t/m de laatste meterstand |
 | Voorschot | uit je Frank-account (nog te controleren) |
+| Prognose verschil einde maand | als de rest van de maand net zo verloopt als tot nu toe |
+| Verschil dit contractjaar, al verrekend, nog te verrekenen, prognose, einde contractjaar | zie hierboven |
 | Verbruik / teruglevering / gas / saldo gisteren | officieel, uit je Frank-account |
 | Vorige en huidige factuur | uit je Frank-account |
 

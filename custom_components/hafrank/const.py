@@ -14,6 +14,8 @@ CONF_EXPORT_SENSOR = "export_sensor"
 CONF_GAS_SENSOR = "gas_sensor"
 CONF_FEED_IN_MODE = "feed_in_mode"
 CONF_FEED_IN_MARKUP = "feed_in_markup"
+CONF_CONTRACT_START = "contract_start"
+CONF_MANUAL_MONTHS = "manual_months"
 
 FEED_IN_AUTO = "auto"
 FEED_IN_NETTING = "saldering"

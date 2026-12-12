@@ -67,3 +67,44 @@ def test_ledger_and_delta():
     assert meter_delta(100, 100.5, 25) == 0.5
     assert meter_delta(100, 99, 25) == 0  # teller gereset
     assert meter_delta(100, 200, 25) == 0  # storing
+
+
+def test_contract_year():
+    from custom_components.hafrank.calc import contract_year, months_between
+
+    assert contract_year(date(2024, 3, 15), date(2026, 12, 12)) == (date(2026, 3, 15), date(2027, 3, 15))
+    assert contract_year(date(2024, 3, 15), date(2026, 3, 14)) == (date(2025, 3, 15), date(2026, 3, 15))
+    assert contract_year(date(2024, 2, 29), date(2026, 12, 1)) == (date(2026, 2, 28), date(2027, 2, 28))
+    assert months_between(date(2026, 3, 15), date(2027, 3, 15))[0] == "2026-03"
+    assert len(months_between(date(2026, 3, 15), date(2027, 3, 15))) == 12
+    assert months_between(date(2026, 3, 15), date(2027, 3, 15))[-1] == "2027-02"
+
+
+def test_month_forecast_matches_app():
+    from custom_components.hafrank.calc import month_forecast
+
+    # App t/m 11 dec: verwacht 239,71, werkelijk 166,74. Stel hele maand verwacht 636,45.
+    f = month_forecast(166.74, 239.71, 636.45)
+    assert round(f, 2) == round(636.45 * 166.74 / 239.71 - 636.45, 2)
+    assert f < 0
+    assert month_forecast(None, 239.71, 636.45) is None
+
+
+def test_year_summary():
+    from custom_components.hafrank.calc import year_summary
+
+    stored = {
+        "2026-11": {"difference": -40.0, "final": True},
+        "2026-12": {"difference": -72.97, "final": False},
+    }
+    manual = {"2026-09": 10.0, "2026-10": -20.0, "2026-11": -999.0}  # opgeslagen gaat voor handmatig
+    s = year_summary(date(2026, 9, 1), date(2027, 9, 1), "2026-12", stored, manual, forecast=-190.0)
+    assert s["total"] == round(10 - 20 - 40 - 72.97, 2)
+    # Verrekend: maanden t/m oktober (oktober komt op de factuur van december).
+    assert s["settled"] == -10.0
+    assert s["pending"] == round(-40 - 72.97, 2)
+    assert s["total_with_forecast"] == round(10 - 20 - 40 - 190, 2)
+    assert s["missing_months"] == []
+    assert [m["month"] for m in s["months"]] == ["2026-09", "2026-10", "2026-11", "2026-12"]
+    s2 = year_summary(date(2026, 9, 1), date(2027, 9, 1), "2026-12", stored, {}, None)
+    assert s2["missing_months"] == ["2026-09", "2026-10"]

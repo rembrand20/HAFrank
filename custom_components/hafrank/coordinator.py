@@ -10,11 +10,21 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
 from .api import DayPrices, FrankApi, FrankAuthError, FrankError
-from .const import CONF_AUTH_TOKEN, CONF_REFRESH_TOKEN, CONF_SITE_REFERENCE, DOMAIN, TOMORROW_PUBLISH_HOUR
+from .calc import contract_year, month_forecast, month_key, year_summary
+from .const import (
+    CONF_AUTH_TOKEN,
+    CONF_CONTRACT_START,
+    CONF_MANUAL_MONTHS,
+    CONF_REFRESH_TOKEN,
+    CONF_SITE_REFERENCE,
+    DOMAIN,
+    TOMORROW_PUBLISH_HOUR,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -57,12 +67,18 @@ class PriceCoordinator(DataUpdateCoordinator[PriceData]):
 
 
 class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Voorschot, maandoverzicht, verbruik van gisteren en facturen. Elk uur."""
+    """Maandoverzicht, verbruik van gisteren, facturen en het contractjaar. Elk uur."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, api: FrankApi) -> None:
         super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} account", update_interval=timedelta(hours=1))
         self.api = api
         self.entry = entry
+        # Frank geeft alleen de lopende maand; eerdere maanden onthouden we zelf.
+        self._store: Store[dict[str, Any]] = Store(hass, 1, f"hafrank.{entry.entry_id}.months")
+        self.history: dict[str, dict[str, Any]] = {}
+
+    async def _async_setup(self) -> None:
+        self.history = (await self._store.async_load() or {}).get("months", {})
 
     async def _fetch(self) -> dict[str, Any]:
         yesterday = dt_util.now().date() - timedelta(days=1)
@@ -83,7 +99,69 @@ class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise ConfigEntryAuthFailed(str(err)) from err
         except FrankError as err:
             raise UpdateFailed(str(err)) from err
-        return parse_account(raw)
+        data = parse_account(raw)
+        if remember_month(self.history, data):
+            self._store.async_delay_save(lambda: {"months": self.history}, 10)
+        data["contract_start_api"] = _site_start(raw, self.entry.data[CONF_SITE_REFERENCE])
+        data["year"] = self.year(data)
+        return data
+
+    def year(self, data: dict[str, Any]) -> dict[str, Any] | None:
+        """Overzicht van het contractjaar, of None als de startdatum onbekend is."""
+        opts = self.entry.options
+        start = _date(opts.get(CONF_CONTRACT_START)) or _date(data.get("contract_start_api"))
+        if start is None:
+            return None
+        today = dt_util.now().date()
+        begin, end = contract_year(start, today)
+        reading = _date(data.get("last_meter_reading"))
+        current = month_key(reading or today)
+        manual = {k: float(v) for k, v in (opts.get(CONF_MANUAL_MONTHS) or {}).items() if v is not None}
+        summary = year_summary(begin, end, current, self.history, manual, data.get("month_forecast"), data.get("termijnen"))
+        summary["start_source"] = "handmatig" if _date(opts.get(CONF_CONTRACT_START)) else "frank"
+        return summary
+
+
+def _date(value: Any) -> date | None:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def _site_start(raw: dict[str, Any], reference: str) -> str | None:
+    for site in raw.get("userSites") or []:
+        if site.get("reference") == reference:
+            return site.get("deliveryStartDate")
+    return None
+
+
+def remember_month(history: dict[str, dict[str, Any]], data: dict[str, Any]) -> bool:
+    """Bewaar het verschil van de maand van de laatste meterstand.
+    Zodra er een nieuwere maand is, ligt de vorige vast. Geeft True bij een wijziging."""
+    reading = _date(data.get("last_meter_reading"))
+    if reading is None or data.get("month_difference") is None:
+        return False
+    key = month_key(reading)
+    last_day = (reading + timedelta(days=1)).month != reading.month
+    rec = {
+        "difference": round(data["month_difference"], 2),
+        "expected": data.get("expected_costs_until_reading"),
+        "actual": data.get("actual_costs_until_reading"),
+        "until": reading.isoformat(),
+        "final": last_day,
+    }
+    changed = history.get(key) != rec
+    if history.get(key, {}).get("final") and not last_day:
+        return False  # een afgesloten maand niet overschrijven met een oudere stand
+    history[key] = rec
+    for k, old in history.items():
+        if k < key and not old.get("final"):
+            old["final"] = True
+            changed = True
+    return changed
 
 
 def _num(value: Any) -> float | None:
@@ -129,7 +207,15 @@ def parse_account(raw: dict[str, Any]) -> dict[str, Any]:
     prev_amount, prev_desc = invoice("previousPeriodInvoice")
     cur_amount, cur_desc = invoice("currentPeriodInvoice")
 
+    termijnen: dict[str, float] = {}
+    for i in inv.get("allInvoices") or []:
+        start, amount = str(i.get("startDate") or "")[:7], _num(i.get("totalAmount"))
+        if len(start) == 7 and amount is not None:
+            termijnen[start] = round(termijnen.get(start, 0.0) + amount, 2)
+
     return {
+        "termijnen": termijnen,
+        "month_forecast": month_forecast(actual, expected_until, expected),
         "advance_payment": advance,
         "expected_costs_month": expected,
         "actual_costs_until_reading": actual,

@@ -57,6 +57,12 @@
     "step": {
       "init": {
         "title": "Instellingen HAFrank",
+        "menu_options": {
+          "meters": "P1-meter en teruglevering",
+          "contract": "Contractjaar en eerdere maanden"
+        }
+      },
+      "meters": {
         "description": "Kies de tellerstanden van je P1-meter (HomeWizard wordt automatisch voorgesteld). Daarmee rekent HAFrank per kwartier uit wat je vandaag betaalt en terugkrijgt. Laat leeg om over te slaan.",
         "data": {
           "import_sensor": "Stroom verbruikt (tellerstand, kWh)",
@@ -64,7 +70,20 @@
           "gas_sensor": "Gas (tellerstand, m³)",
           "feed_in_mode": "Vergoeding voor teruglevering",
           "feed_in_markup": "Opslag op de marktprijs voor teruglevering"
+        },
+        "title": "Live saldo met je P1-meter"
+      },
+      "contract": {
+        "title": "Contractjaar",
+        "description": "Je jaarafrekening komt aan het eind van je contractjaar. Frank geeft als leverdatum door: {api_start}. Pas aan als je contractjaar anders loopt.",
+        "data": {
+          "contract_start": "Start van je contract"
         }
+      },
+      "months": {
+        "title": "Eerdere maanden",
+        "description": "Contractjaar {start} t/m {end}. Vul per maand het **Verschil** uit de Frank-app in (negatief = terugkrijgen). Maanden die HAFrank zelf heeft gezien hoef je niet in te vullen.",
+        "data": {}
       }
     }
   },
@@ -189,6 +208,24 @@
       },
       "month_difference": {
         "name": "Verschil deze maand (− = terug)"
+      },
+      "month_forecast": {
+        "name": "Prognose verschil einde maand"
+      },
+      "year_total": {
+        "name": "Verschil dit contractjaar"
+      },
+      "year_settled": {
+        "name": "Al verrekend dit contractjaar"
+      },
+      "year_pending": {
+        "name": "Nog te verrekenen"
+      },
+      "year_forecast": {
+        "name": "Prognose verschil contractjaar"
+      },
+      "year_end": {
+        "name": "Einde contractjaar"
       }
     },
     "binary_sensor": {

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription, SensorStateClass
@@ -250,6 +250,12 @@ ACCOUNT_SENSORS: tuple[tuple[str, str | None], ...] = (
     ("actual_costs_until_reading", CURRENCY_EURO),
     ("expected_costs_until_reading", CURRENCY_EURO),
     ("month_difference", CURRENCY_EURO),
+    ("month_forecast", CURRENCY_EURO),
+    ("year_total", CURRENCY_EURO),
+    ("year_settled", CURRENCY_EURO),
+    ("year_pending", CURRENCY_EURO),
+    ("year_forecast", CURRENCY_EURO),
+    ("year_end", None),
     ("yesterday_import_kwh", UnitOfEnergy.KILO_WATT_HOUR),
     ("yesterday_import_cost", CURRENCY_EURO),
     ("yesterday_export_kwh", UnitOfEnergy.KILO_WATT_HOUR),
@@ -260,6 +266,8 @@ ACCOUNT_SENSORS: tuple[tuple[str, str | None], ...] = (
     ("previous_invoice", CURRENCY_EURO),
     ("current_invoice", CURRENCY_EURO),
 )
+
+YEAR_FIELDS = {"year_total": "total", "year_settled": "settled", "year_pending": "pending", "year_forecast": "total_with_forecast"}
 
 ACCOUNT_EXTRA = {
     "actual_costs_until_reading": ("last_meter_reading",),
@@ -272,6 +280,7 @@ ACCOUNT_EXTRA = {
 
 class AccountSensor(CoordinatorEntity[AccountCoordinator], SensorEntity):
     _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset({"months", "termijnen", "missing_months"})
 
     def __init__(self, entry: HAFrankConfigEntry, key: str, unit: str | None) -> None:
         super().__init__(entry.runtime_data.account)  # type: ignore[arg-type]
@@ -287,10 +296,21 @@ class AccountSensor(CoordinatorEntity[AccountCoordinator], SensorEntity):
             self._attr_device_class = SensorDeviceClass.ENERGY
         elif unit == UnitOfVolume.CUBIC_METERS:
             self._attr_device_class = SensorDeviceClass.GAS
+        elif key == "year_end":
+            self._attr_device_class = SensorDeviceClass.DATE
 
     @property
-    def native_value(self) -> float | None:
-        v = self.coordinator.data.get(self._key)
+    def native_value(self) -> Any:
+        if self._key.startswith("year_"):
+            year = self.coordinator.data.get("year")
+            if not year:
+                return None
+            if self._key == "year_end":
+                # Laatste dag van het contractjaar: dan komt de jaarafrekening.
+                return date.fromisoformat(year["end"]) - timedelta(days=1)
+            v = year.get(YEAR_FIELDS[self._key])
+        else:
+            v = self.coordinator.data.get(self._key)
         return round(v, 4) if isinstance(v, float) else v
 
     @property
@@ -298,6 +318,15 @@ class AccountSensor(CoordinatorEntity[AccountCoordinator], SensorEntity):
         attrs: dict[str, Any] = {"hafrank": f"account_{self._key}"}
         for k in ACCOUNT_EXTRA.get(self._key, ()):
             attrs[k] = self.coordinator.data.get(k)
+        year = self.coordinator.data.get("year")
+        if self._key == "year_total":
+            attrs.update(year or {"contract_start_unknown": True})
+        elif self._key.startswith("year_") and year:
+            attrs.update({"start": year["start"], "end": year["end"]})
+        if self._key == "month_forecast":
+            attrs["expected_costs_month"] = self.coordinator.data.get("expected_costs_month")
+        if self._key == "current_invoice":
+            attrs["termijnen"] = self.coordinator.data.get("termijnen")
         return attrs
 
 

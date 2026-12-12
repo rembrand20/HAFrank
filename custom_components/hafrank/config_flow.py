@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import date
 from typing import Any
 
 import voluptuous as vol
@@ -12,15 +13,19 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 
 from .api import FrankApi, FrankAuthError, FrankError, Tokens
+from .calc import contract_year, month_key, months_between
 from .const import (
     CONF_AUTH_TOKEN,
+    CONF_CONTRACT_START,
     CONF_EXPORT_SENSOR,
     CONF_FEED_IN_MARKUP,
     CONF_FEED_IN_MODE,
     CONF_GAS_SENSOR,
     CONF_IMPORT_SENSOR,
+    CONF_MANUAL_MONTHS,
     CONF_REFRESH_TOKEN,
     CONF_SITE_ADDRESS,
     CONF_SITE_REFERENCE,
@@ -188,7 +193,63 @@ class HAFrankConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class HAFrankOptionsFlow(OptionsFlow):
+    def __init__(self) -> None:
+        self._start: date | None = None
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if CONF_SITE_REFERENCE not in self.config_entry.data:
+            return await self.async_step_meters()
+        return self.async_show_menu(step_id="init", menu_options=["meters", "contract"])
+
+    def _save(self, changes: dict[str, Any]) -> ConfigFlowResult:
+        return self.async_create_entry(data={**self.config_entry.options, **changes})
+
+    async def async_step_meters(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
-        return self.async_show_form(step_id="init", data_schema=meter_schema(self.hass, self.config_entry.options))
+            # Lege velden weghalen, zodat een sensor ook uitgezet kan worden.
+            cleared = {k: user_input.get(k) for k in (CONF_IMPORT_SENSOR, CONF_EXPORT_SENSOR, CONF_GAS_SENSOR)}
+            return self._save({**user_input, **cleared})
+        return self.async_show_form(step_id="meters", data_schema=meter_schema(self.hass, self.config_entry.options))
+
+    def _account_data(self) -> dict[str, Any]:
+        runtime = getattr(self.config_entry, "runtime_data", None)
+        account = runtime.account if runtime else None
+        return (account.data if account else None) or {}
+
+    async def async_step_contract(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Start van het contractjaar. Standaard de leverdatum die Frank doorgeeft."""
+        if user_input is not None:
+            self._start = date.fromisoformat(user_input[CONF_CONTRACT_START])
+            return await self.async_step_months()
+        api_start = self._account_data().get("contract_start_api")
+        current = self.config_entry.options.get(CONF_CONTRACT_START) or (str(api_start)[:10] if api_start else None)
+        return self.async_show_form(
+            step_id="contract",
+            data_schema=vol.Schema({vol.Required(CONF_CONTRACT_START, description={"suggested_value": current}): selector.DateSelector()}),
+            description_placeholders={"api_start": str(api_start)[:10] if api_start else "onbekend"},
+        )
+
+    async def async_step_months(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Verschil per maand uit de Frank-app, voor maanden van vóór HAFrank."""
+        assert self._start is not None
+        today = dt_util.now().date()
+        begin, _end = contract_year(self._start, today)
+        current = month_key(today)
+        months = [m for m in months_between(begin, _end) if m < current]
+        manual: dict[str, float] = dict(self.config_entry.options.get(CONF_MANUAL_MONTHS) or {})
+        if user_input is not None:
+            manual = {m: float(user_input[m]) for m in months if user_input.get(m) is not None}
+            api_start = self._account_data().get("contract_start_api")
+            start = self._start.isoformat()
+            # Alleen bewaren als het afwijkt van wat Frank zelf doorgeeft.
+            override = None if api_start and str(api_start)[:10] == start else start
+            return self._save({CONF_CONTRACT_START: override, CONF_MANUAL_MONTHS: manual})
+        money = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=-5000, max=5000, step=0.01, unit_of_measurement="€", mode=selector.NumberSelectorMode.BOX)
+        )
+        schema = vol.Schema({vol.Optional(m, description={"suggested_value": manual.get(m)}): money for m in months})
+        return self.async_show_form(
+            step_id="months",
+            data_schema=schema,
+            description_placeholders={"start": begin.isoformat(), "end": _end.isoformat()},
+        )
