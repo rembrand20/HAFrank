@@ -249,7 +249,6 @@ class LiveSensor(SensorEntity):
 # ---------------------------------------------------------------- account
 
 ACCOUNT_SENSORS: tuple[tuple[str, str | None], ...] = (
-    ("advance_payment", CURRENCY_EURO),
     ("expected_costs_month", CURRENCY_EURO),
     ("actual_costs_until_reading", CURRENCY_EURO),
     ("expected_costs_until_reading", CURRENCY_EURO),

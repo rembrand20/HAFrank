@@ -1,13 +1,21 @@
 {
   "domain": "hafrank",
   "name": "HAFrank (Frank Energie)",
-  "codeowners": ["@rembrand20"],
+  "after_dependencies": [
+    "recorder"
+  ],
+  "codeowners": [
+    "@rembrand20"
+  ],
   "config_flow": true,
-  "dependencies": ["http", "frontend"],
+  "dependencies": [
+    "http",
+    "frontend"
+  ],
   "documentation": "https://github.com/rembrand20/HAFrank",
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/rembrand20/HAFrank/issues",
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

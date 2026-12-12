@@ -13,7 +13,7 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .calc import Ledger, feed_in_price, meter_delta, price_at
+from .calc import Ledger, book_hours, feed_in_price, hour_price, meter_delta, price_at
 from .coordinator import PriceCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -23,6 +23,8 @@ STORAGE_VERSION = 1
 MAX_DELTA_KWH = 25.0
 MAX_DELTA_M3 = 10.0
 NOTIFY_INTERVAL = 10.0
+# Verhoog dit om bij een update de geschiedenis opnieuw door te rekenen.
+BACKFILL_VERSION = 1
 
 
 class LiveTracker:
@@ -56,6 +58,7 @@ class LiveTracker:
         self.updated: datetime | None = None
         self._notified = 0.0
         self._pending: Callable[[], None] | None = None
+        self._backfilled = False
 
     async def async_start(self) -> None:
         stored = await self._store.async_load() or {}
@@ -75,6 +78,13 @@ class LiveTracker:
             if kind not in self.last and (value := self._read(self.hass.states.get(entity_id), kind)) is not None:
                 self.last[kind] = value
         self._roll(now)
+        if self.sensors and stored.get("backfill") != BACKFILL_VERSION:
+            try:
+                await self._backfill(now)
+            except Exception:  # noqa: BLE001 - live tellen moet altijd blijven werken
+                _LOGGER.exception("Terugrekenen uit de geschiedenis is mislukt; HAFrank telt vanaf nu")
+            self._backfilled = True
+            await self._store.async_save(self._data())
         if self.sensors:
             self._unsubs.append(async_track_state_change_event(self.hass, list(self.sensors.values()), self._on_change))
         self._unsubs.append(async_track_time_change(self.hass, self._midnight, hour=0, minute=0, second=0))
@@ -102,6 +112,7 @@ class LiveTracker:
             "yesterday_day": (date.fromisoformat(self.day) - timedelta(days=1)).isoformat(),
             "this_month": self.this_month.as_dict(),
             "last": self.last,
+            "backfill": BACKFILL_VERSION if self._backfilled else None,
         }
 
     def _roll(self, now: datetime) -> bool:
@@ -157,6 +168,84 @@ class LiveTracker:
         self.updated = now
         self._changed()
 
+    async def _backfill(self, now: datetime) -> None:
+        """Reken deze maand, vandaag en gisteren terug uit de geschiedenis die Home Assistant
+        al van de P1-meter heeft (uurstatistiek), tegen Frank's prijzen van die uren.
+
+        Zo klopt 'deze maand' ook als HAFrank halverwege de maand is geïnstalleerd.
+        """
+        if "recorder" not in self.hass.config.components:
+            return
+        from homeassistant.components.recorder import get_instance
+        from homeassistant.components.recorder.statistics import statistics_during_period
+
+        today_start = dt_util.start_of_local_day(now)
+        yesterday_start = today_start - timedelta(days=1)
+        month_start = dt_util.start_of_local_day(now.replace(day=1))
+        start = min(month_start, yesterday_start)
+        end = now.replace(minute=0, second=0, microsecond=0)
+        if end <= start:
+            return
+        ids = {v: k for k, v in self.sensors.items()}
+        stats = await get_instance(self.hass).async_add_executor_job(
+            statistics_during_period, self.hass, start, end, set(ids), "hour", None, {"change", "state"}
+        )
+        hours: dict[str, list[tuple[datetime, float]]] = {}
+        last_state: dict[str, float] = {}
+        for entity_id, rows in stats.items():
+            kind = ids[entity_id]
+            factor = (
+                0.001
+                if kind != "gas"
+                and (self.hass.states.get(entity_id) or State(entity_id, "")).attributes.get("unit_of_measurement")
+                == UnitOfEnergy.WATT_HOUR
+                else 1.0
+            )
+            hours[kind] = [(dt_util.utc_from_timestamp(r["start"]), (r.get("change") or 0.0) * factor) for r in rows]
+            if rows and rows[-1].get("state") is not None:
+                last_state[kind] = rows[-1]["state"] * factor
+        if not hours:
+            return
+
+        # Prijzen per dag ophalen (vandaag/morgen heeft de coordinator al).
+        days: dict[date, list] = {}
+        if self.prices.data:
+            for d in (self.prices.data.today, self.prices.data.tomorrow):
+                if d and d.electricity:
+                    days[dt_util.as_local(d.electricity[0].start).date()] = d
+        day = dt_util.as_local(start).date()
+        while day <= now.date():
+            if day not in days:
+                days[day] = await self.prices.api.prices(day)
+            day += timedelta(days=1)
+
+        def price(kind: str, hour: datetime):
+            d = days.get(dt_util.as_local(hour).date())
+            if not d:
+                return None
+            return hour_price(d.gas if kind == "gas" else d.electricity, hour)
+
+        books = book_hours(
+            hours,
+            price,
+            {"month": (month_start, end), "today": (today_start, end), "yesterday": (yesterday_start, today_start)},
+            self.feed_in_mode,
+            self.feed_in_markup,
+        )
+        # Het lopende uur (na de laatste uurstatistiek) tegen de huidige prijs.
+        for kind, state in last_state.items():
+            gap = meter_delta(state, self.last.get(kind, state), MAX_DELTA_M3 if kind == "gas" else MAX_DELTA_KWH)
+            if gap:
+                for name in ("month", "today"):
+                    self._book(books[name], kind, gap, now)
+        self.this_month, self.today, self.yesterday = books["month"], books["today"], books["yesterday"]
+        _LOGGER.info(
+            "HAFrank: geschiedenis teruggerekend vanaf %s: deze maand %.1f kWh verbruik, %.1f kWh teruggeleverd",
+            month_start.date(),
+            self.this_month.import_kwh,
+            self.this_month.export_kwh,
+        )
+
     @staticmethod
     def _read(state: State | None, kind: str) -> float | None:
         """Tellerstand in kWh (of m³ voor gas)."""
@@ -172,19 +261,26 @@ class LiveTracker:
 
     def record(self, kind: str, amount: float, now: datetime) -> None:
         """Boek `amount` kWh of m³ tegen de prijs die op `now` geldt."""
-        # Net na middernacht staan de prijzen van "vandaag" nog onder "morgen".
-        days = [d for d in (self.prices.data.today, self.prices.data.tomorrow) if d]
-        if kind == "gas":
-            p = next((x for d in days if (x := price_at(d.gas, now))), None)
-            if p:
-                for ledger in (self.today, self.this_month):
-                    ledger.add_gas(amount, p.total)
-            return
-        p = next((x for d in days if (x := price_at(d.electricity, now))), None)
+        for ledger in (self.today, self.this_month):
+            self._book(ledger, kind, amount, now)
+
+    def _book(self, ledger: Ledger, kind: str, amount: float, now: datetime) -> None:
+        """Boek op één ledger tegen de prijs die op `now` geldt."""
+        days = [d for d in (self.prices.data.today, self.prices.data.tomorrow) if d] if self.prices.data else []
+        p = price_at_any(days, now, "gas" if kind == "gas" else "electricity")
         if p is None:
             return
-        for ledger in (self.today, self.this_month):
-            if kind == "import":
-                ledger.add_import(amount, p.total)
-            else:
-                ledger.add_export(amount, feed_in_price(p, self.feed_in_mode, self.feed_in_markup, now.date()))
+        if kind == "import":
+            ledger.add_import(amount, p.total)
+        elif kind == "export":
+            ledger.add_export(amount, feed_in_price(p, self.feed_in_mode, self.feed_in_markup, now.date()))
+        else:
+            ledger.add_gas(amount, p.total)
+
+
+def price_at_any(days: list, moment: datetime, kind: str):
+    """Prijs op `moment` uit vandaag of morgen (net na middernacht staat 'vandaag' nog onder morgen)."""
+    for d in days:
+        if p := price_at(d.gas if kind == "gas" else d.electricity, moment):
+            return p
+    return None

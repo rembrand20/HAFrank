@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from collections.abc import Callable
+from datetime import date, datetime, timedelta
 
 from .api import Price
 from .const import FEED_IN_AUTO, FEED_IN_MARKET, FEED_IN_NETTING, NETTING_END
@@ -240,3 +241,56 @@ def add_energy_tax(data: dict, tax_kwh: float | None, tax_m3: float | None, nett
         data["yesterday_net"] = (
             (data.get("yesterday_export_revenue") or 0.0) - data["yesterday_import_cost"] - (data.get("yesterday_gas_cost") or 0.0)
         )
+
+
+# ---------------------------------------------------------------- terugrekenen uit de geschiedenis
+
+
+def hour_price(prices: list[Price], start: datetime) -> Price | None:
+    """Gemiddelde prijs van de kwartieren in het uur dat op `start` begint."""
+    quarters = [p for p in prices if start <= p.start < start + timedelta(hours=1)]
+    if not quarters:
+        return None
+    n = len(quarters)
+    return Price(
+        start=start,
+        end=start + timedelta(hours=1),
+        market=sum(p.market for p in quarters) / n,
+        market_tax=sum(p.market_tax for p in quarters) / n,
+        markup=sum(p.markup for p in quarters) / n,
+        energy_tax=sum(p.energy_tax for p in quarters) / n,
+    )
+
+
+def book_hours(
+    hours: dict[str, list[tuple[datetime, float]]],
+    prices: Callable[[str, datetime], Price | None],
+    periods: dict[str, tuple[datetime, datetime]],
+    feed_in_mode: str,
+    feed_in_markup: float,
+) -> dict[str, Ledger]:
+    """Boek verbruik per uur (uit de geschiedenis van de P1-meter) op de juiste periodes.
+
+    hours: per soort ("import", "export", "gas") een lijst (begin van het uur, hoeveelheid).
+    prices: geeft voor (soort, uur) de prijs; "gas" krijgt de gasprijs.
+    periods: naam -> (begin, einde) waarin een uur meetelt.
+    """
+    ledgers = {name: Ledger() for name in periods}
+    for kind, rows in hours.items():
+        for start, amount in rows:
+            if amount is None or amount <= 0:
+                continue
+            p = prices(kind, start)
+            if p is None:
+                continue
+            for name, (begin, end) in periods.items():
+                if not begin <= start < end:
+                    continue
+                led = ledgers[name]
+                if kind == "import":
+                    led.add_import(amount, p.total)
+                elif kind == "export":
+                    led.add_export(amount, feed_in_price(p, feed_in_mode, feed_in_markup, start.date()))
+                else:
+                    led.add_gas(amount, p.total)
+    return ledgers

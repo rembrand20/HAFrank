@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -222,7 +222,6 @@ async def test_login_flow_and_account(hass: HomeAssistant, frank_api) -> None:
     assert result["data"]["auth_token"] == "A"
     await hass.async_block_till_done()
 
-    assert float(_state(hass, "advance_payment").state) == 120.0
     # Zelfde verschil als de Frank-app: € -72,97
     assert float(_state(hass, "month_difference").state) == pytest.approx(-72.97)
     assert float(_state(hass, "actual_costs_until_reading").state) == pytest.approx(166.74)
@@ -313,3 +312,54 @@ def test_remember_month() -> None:
     # Een oudere, onvolledige stand overschrijft een afgesloten maand niet.
     assert not remember_month(hist, {"last_meter_reading": "2026-11-15", "month_difference": 99.0})
     assert hist["2026-11"]["difference"] == -35.0
+
+
+async def test_backfill_from_history(hass: HomeAssistant, frank_api, freezer: FrozenDateTimeFactory) -> None:
+    """Halverwege de maand geïnstalleerd: maand, vandaag en gisteren uit de P1-geschiedenis."""
+    from unittest.mock import MagicMock, patch
+
+    freezer.move_to(NOW)  # za 12 dec 09:50 NL
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    await _setup_meters(hass)
+    hass.config.components.add("recorder")
+
+    # 2 kWh per uur verbruik, vanaf 1 december 00:00 NL tot 09:00 NL vandaag (uurstatistiek).
+    start = datetime.fromisoformat("2026-11-30T23:00:00+00:00")
+    end = datetime.fromisoformat("2026-12-12T08:00:00+00:00")
+    rows, t, meter = [], start, 900.0
+    while t < end:
+        meter += 2.0
+        rows.append({"start": t.timestamp(), "change": 2.0, "state": meter})
+        t += timedelta(hours=1)
+    # Laatste uurstand 995 kWh; de huidige stand is 1000 kWh (5 kWh in het lopende uur).
+    for r in rows:
+        r["state"] += 995.0 - meter
+
+    def fake_stats(hass_, s, e, ids, period, units, types):
+        assert period == "hour" and "sensor.p1_import" in ids
+        return {"sensor.p1_import": [r for r in rows if s.timestamp() <= r["start"] < e.timestamp()]}
+
+    recorder = MagicMock()
+
+    async def run(fn, *args):
+        return fn(*args)
+
+    recorder.async_add_executor_job = run
+    with (
+        patch("homeassistant.components.recorder.get_instance", return_value=recorder),
+        patch("homeassistant.components.recorder.statistics.statistics_during_period", fake_stats),
+    ):
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "prices_only"})
+        await hass.config_entries.flow.async_configure(result["flow_id"], METERS)
+        await hass.async_block_till_done()
+    live = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.live
+
+    # Prijzen zijn alleen bekend voor 12 dec (fixture); eerdere dagen geven "geen prijzen".
+    # Vandaag 00:00-09:00 = 9 uur x 2 kWh; daarna nog 100 kWh "gat" tot de huidige stand (1000).
+    assert live.yesterday.import_kwh == 0  # geen prijzen voor 11 dec in de test
+    assert live.today.import_kwh == pytest.approx(9 * 2.0 + 5.0)
+    assert live.today.import_cost > 0
+    assert live.this_month.import_kwh == pytest.approx(live.today.import_kwh)
+    # Draait maar één keer.
+    assert live._data()["backfill"] == 1
