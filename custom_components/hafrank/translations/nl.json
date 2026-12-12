@@ -1,0 +1,197 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Frank Energie toevoegen",
+        "description": "Log in voor je verbruik, kosten en voorschot, of gebruik alleen de kwartierprijzen.",
+        "menu_options": {
+          "login": "Inloggen met mijn Frank-account",
+          "prices_only": "Alleen prijzen, zonder inloggen"
+        }
+      },
+      "login": {
+        "title": "Inloggen bij Frank",
+        "description": "Je wachtwoord wordt niet opgeslagen, alleen de sleutel (token) die Frank teruggeeft.",
+        "data": {
+          "email": "E-mailadres",
+          "password": "Wachtwoord"
+        }
+      },
+      "site": {
+        "title": "Adres kiezen",
+        "description": "Je hebt meerdere adressen bij Frank.",
+        "data": {
+          "site_reference": "Adres"
+        }
+      },
+      "meters": {
+        "title": "Live saldo met je P1-meter",
+        "description": "Kies de tellerstanden van je P1-meter (HomeWizard wordt automatisch voorgesteld). Daarmee rekent HAFrank per kwartier uit wat je vandaag betaalt en terugkrijgt. Laat leeg om over te slaan.",
+        "data": {
+          "import_sensor": "Stroom verbruikt (tellerstand, kWh)",
+          "export_sensor": "Stroom teruggeleverd (tellerstand, kWh)",
+          "gas_sensor": "Gas (tellerstand, m³)",
+          "feed_in_mode": "Vergoeding voor teruglevering",
+          "feed_in_markup": "Opslag op de marktprijs voor teruglevering"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Opnieuw inloggen",
+        "description": "Je sessie bij Frank is verlopen. Vul het wachtwoord in voor {email}.",
+        "data": {
+          "password": "Wachtwoord"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "E-mailadres of wachtwoord klopt niet",
+      "cannot_connect": "Kan Frank niet bereiken, probeer het later opnieuw",
+      "no_sites": "Geen leveringsadres gevonden in dit account"
+    },
+    "abort": {
+      "already_configured": "Dit is al ingesteld",
+      "reauth_successful": "Opnieuw ingelogd"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Instellingen HAFrank",
+        "description": "Kies de tellerstanden van je P1-meter (HomeWizard wordt automatisch voorgesteld). Daarmee rekent HAFrank per kwartier uit wat je vandaag betaalt en terugkrijgt. Laat leeg om over te slaan.",
+        "data": {
+          "import_sensor": "Stroom verbruikt (tellerstand, kWh)",
+          "export_sensor": "Stroom teruggeleverd (tellerstand, kWh)",
+          "gas_sensor": "Gas (tellerstand, m³)",
+          "feed_in_mode": "Vergoeding voor teruglevering",
+          "feed_in_markup": "Opslag op de marktprijs voor teruglevering"
+        }
+      }
+    }
+  },
+  "selector": {
+    "feed_in_mode": {
+      "options": {
+        "auto": "Automatisch: saldering t/m 2026, daarna marktprijs",
+        "saldering": "Saldering (teruglevering telt tegen de all-in prijs)",
+        "marktprijs": "Marktprijs + opslag (zonder saldering)"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "electricity_price": {
+        "name": "Stroomprijs"
+      },
+      "electricity_market_price": {
+        "name": "Stroomprijs kaal"
+      },
+      "feed_in_price": {
+        "name": "Terugleverprijs"
+      },
+      "price_min": {
+        "name": "Laagste prijs vandaag"
+      },
+      "price_max": {
+        "name": "Hoogste prijs vandaag"
+      },
+      "price_avg": {
+        "name": "Gemiddelde prijs vandaag"
+      },
+      "cheapest_hour": {
+        "name": "Goedkoopste uur"
+      },
+      "cheapest_2_hours": {
+        "name": "Goedkoopste 2 uur"
+      },
+      "gas_price": {
+        "name": "Gasprijs"
+      },
+      "today_import_kwh": {
+        "name": "Verbruik vandaag"
+      },
+      "today_import_cost": {
+        "name": "Kosten stroom vandaag"
+      },
+      "today_export_kwh": {
+        "name": "Teruglevering vandaag"
+      },
+      "today_export_revenue": {
+        "name": "Opbrengst teruglevering vandaag"
+      },
+      "today_gas_m3": {
+        "name": "Gas vandaag"
+      },
+      "today_gas_cost": {
+        "name": "Kosten gas vandaag"
+      },
+      "today_net": {
+        "name": "Saldo vandaag"
+      },
+      "month_import_kwh": {
+        "name": "Verbruik deze maand"
+      },
+      "month_import_cost": {
+        "name": "Kosten stroom deze maand"
+      },
+      "month_export_kwh": {
+        "name": "Teruglevering deze maand"
+      },
+      "month_export_revenue": {
+        "name": "Opbrengst teruglevering deze maand"
+      },
+      "month_gas_m3": {
+        "name": "Gas deze maand"
+      },
+      "month_gas_cost": {
+        "name": "Kosten gas deze maand"
+      },
+      "month_net": {
+        "name": "Saldo deze maand"
+      },
+      "advance_payment": {
+        "name": "Voorschot per maand"
+      },
+      "expected_costs_month": {
+        "name": "Verwachte kosten deze maand"
+      },
+      "actual_costs_until_reading": {
+        "name": "Kosten t/m laatste meterstand"
+      },
+      "expected_settlement": {
+        "name": "Verwacht terug (+) of bijbetalen (−)"
+      },
+      "yesterday_import_kwh": {
+        "name": "Verbruik gisteren"
+      },
+      "yesterday_import_cost": {
+        "name": "Kosten stroom gisteren"
+      },
+      "yesterday_export_kwh": {
+        "name": "Teruglevering gisteren"
+      },
+      "yesterday_export_revenue": {
+        "name": "Opbrengst teruglevering gisteren"
+      },
+      "yesterday_gas_m3": {
+        "name": "Gas gisteren"
+      },
+      "yesterday_gas_cost": {
+        "name": "Kosten gas gisteren"
+      },
+      "yesterday_net": {
+        "name": "Saldo gisteren"
+      },
+      "previous_invoice": {
+        "name": "Vorige factuur"
+      },
+      "current_invoice": {
+        "name": "Huidige factuur"
+      }
+    },
+    "binary_sensor": {
+      "cheap_now": {
+        "name": "Stroom nu goedkoop"
+      }
+    }
+  }
+}

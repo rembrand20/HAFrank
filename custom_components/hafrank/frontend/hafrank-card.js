@@ -1,0 +1,296 @@
+/* HAFrank dashboardkaart. Wordt automatisch geladen door de integratie.
+ *
+ * type: custom:hafrank-card
+ * show: [prices, live, account]   # optioneel, standaard alles wat beschikbaar is
+ * title: Frank Energie            # optioneel
+ */
+const CSS = `
+:host{--cheap:#43a047;--mid:var(--disabled-text-color,#9e9e9e);--dear:#ef6c00;--pri:var(--primary-color,#03a9f4)}
+ha-card{padding:16px}
+h2{margin:0;font-size:16px;font-weight:500;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h2 small,.sub{font-weight:400;color:var(--secondary-text-color);font-size:13px}
+section+section{border-top:1px solid var(--divider-color);margin-top:16px;padding-top:16px}
+.now{display:flex;gap:12px 24px;flex-wrap:wrap;align-items:flex-end;margin:10px 0 4px}
+.big{font-size:40px;line-height:1;font-weight:500}
+.big sub{font-size:14px;font-weight:400;color:var(--secondary-text-color);vertical-align:baseline;margin-left:3px}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:500;color:#fff}
+.stat{display:flex;gap:18px;flex-wrap:wrap}
+.stat div{font-size:12px;color:var(--secondary-text-color)}.stat b{display:block;font-size:15px;color:var(--primary-text-color);font-weight:500}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px}
+button{font:inherit;font-size:13px;min-height:32px;padding:4px 12px;border-radius:16px;border:1px solid var(--divider-color);background:transparent;color:var(--primary-text-color);cursor:pointer}
+button[aria-pressed=true]{background:var(--pri);border-color:var(--pri);color:var(--text-primary-color,#fff)}
+.chart{position:relative}
+svg{display:block;width:100%;height:200px}
+.tip{position:absolute;pointer-events:none;background:var(--primary-text-color);color:var(--card-background-color);font-size:12px;padding:4px 8px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-115%);display:none}
+.empty[hidden]{display:none}
+.empty{height:200px;display:grid;place-items:center;text-align:center;color:var(--secondary-text-color);border:1px dashed var(--divider-color);border-radius:8px}
+.blocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px}
+.blocks div{background:var(--secondary-background-color);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--secondary-text-color)}
+.blocks b{display:block;color:var(--primary-text-color);font-size:15px;font-weight:500}
+.saldo{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:8px 0}
+.row{display:grid;grid-template-columns:8em minmax(0,1fr) 5.5em;gap:10px;align-items:center;font-size:14px;margin:6px 0}
+.row small{color:var(--secondary-text-color)}
+.bar{height:10px;background:var(--secondary-background-color);border-radius:5px;overflow:hidden}
+.bar span{display:block;height:100%;border-radius:5px}
+.row em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.kv{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:14px;margin-top:8px}
+.kv span:nth-child(even){text-align:right;font-variant-numeric:tabular-nums}
+.note{font-size:12px;color:var(--secondary-text-color);margin-top:8px}
+`;
+
+const eur = (v, d = 2) => (v == null || isNaN(v) ? '–' : '€ ' + Number(v).toFixed(d).replace('.', ','));
+const num = (v, d = 1) => (v == null || isNaN(v) ? '–' : Number(v).toFixed(d).replace('.', ','));
+const hm = (iso) => new Date(iso).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+class HAFrankCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this.st = { day: 'today', mode: 'all', period: 'today' };
+    this._sig = '';
+  }
+
+  static getStubConfig() {
+    return {};
+  }
+
+  setConfig(config) {
+    this.config = config || {};
+  }
+
+  getCardSize() {
+    return 8;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    const ents = {};
+    for (const s of Object.values(hass.states)) {
+      const role = s.attributes && s.attributes.hafrank;
+      if (role && !ents[role]) ents[role] = s;
+    }
+    this.e = ents;
+    const sig = Object.values(ents).map((s) => s.entity_id + s.last_updated).join('|');
+    if (sig !== this._sig) {
+      this._sig = sig;
+      this.render();
+    }
+  }
+
+  val(role) {
+    const s = this.e[role];
+    if (!s || s.state === 'unknown' || s.state === 'unavailable') return null;
+    const n = Number(s.state);
+    return isNaN(n) ? s.state : n;
+  }
+
+  show(part) {
+    const want = this.config.show;
+    return !want || want.includes(part);
+  }
+
+  render() {
+    const price = this.e.electricity_price;
+    const hasLive = !!this.e.live_today_net;
+    const hasAcc = !!this.e.account_expected_settlement;
+    let html = `<style>${CSS}</style><ha-card>`;
+    if (!price) {
+      html += `<h2>${esc(this.config.title || 'Frank Energie')}</h2><p class="note">Geen HAFrank-sensoren gevonden. Is de integratie ingesteld?</p></ha-card>`;
+      this.shadowRoot.innerHTML = html;
+      return;
+    }
+    if (this.show('prices')) html += this.pricesHtml(price);
+    if (hasLive && this.show('live')) html += this.liveHtml();
+    if (hasAcc && this.show('account')) html += this.accountHtml();
+    html += '</ha-card>';
+    this.shadowRoot.innerHTML = html;
+    this.bind();
+    this.draw();
+  }
+
+  pricesHtml(price) {
+    const a = price.attributes;
+    const today = a.prices_today || [];
+    const lvl = a.level || 'normaal';
+    const color = { goedkoop: 'var(--cheap)', duur: 'var(--dear)' }[lvl] || 'var(--mid)';
+    const v = Number(price.state);
+    const cheaper = today.filter((p) => p[1] < v).length;
+    const blocks = [
+      ['Goedkoopste uur', this.e.cheapest_hour],
+      ['Goedkoopste 2 uur', this.e.cheapest_2_hours],
+    ]
+      .filter(([, s]) => s && s.state && s.state !== 'unknown')
+      .map(([k, s]) => `<div>${k}<b>${hm(s.state)}</b>${eur(s.attributes.average_price, 3)} /kWh</div>`);
+    const gas = this.val('gas_price');
+    if (gas != null) blocks.push(`<div>Gas nu<b>${eur(gas, 3)}</b>per m³</div>`);
+    const feed = this.val('feed_in_price');
+    if (feed != null) blocks.push(`<div>Teruglevering nu<b>${eur(feed, 3)}</b>per kWh</div>`);
+    return `<section>
+      <h2>${esc(this.config.title || 'Stroomprijs per kwartier')}<small>${new Date().toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short' })}</small></h2>
+      <div class="now">
+        <div class="big">${eur(v, 3)}<sub>/kWh</sub></div>
+        <div><span class="badge" style="background:${color}">${lvl[0].toUpperCase() + lvl.slice(1)}</span>
+          <div class="sub" style="margin-top:4px">${today.length ? `Duurder dan ${Math.round((cheaper / today.length) * 100)}% van vandaag` : ''}</div></div>
+        <div class="stat"><div>Laagste<b>${eur(this.val('price_min'), 3)}</b></div><div>Hoogste<b>${eur(this.val('price_max'), 3)}</b></div><div>Gemiddeld<b>${eur(this.val('price_avg'), 3)}</b></div></div>
+      </div>
+      <div class="tabs">
+        <button data-k="day" data-v="today" aria-pressed="${this.st.day === 'today'}">Vandaag</button>
+        <button data-k="day" data-v="tomorrow" aria-pressed="${this.st.day === 'tomorrow'}">Morgen</button>
+        <span style="flex:1"></span>
+        <button data-k="mode" data-v="all" aria-pressed="${this.st.mode === 'all'}">All-in</button>
+        <button data-k="mode" data-v="market" aria-pressed="${this.st.mode === 'market'}">Kaal</button>
+      </div>
+      <div class="chart"><svg></svg><div class="tip"></div></div>
+      <div class="empty" hidden>De prijzen voor morgen verschijnen rond 13:00.</div>
+      <div class="blocks">${blocks.join('')}</div>
+    </section>`;
+  }
+
+  rows(items) {
+    const mx = Math.max(0.001, ...items.map((r) => r[1] || 0));
+    return items
+      .filter((r) => r[1] != null)
+      .map(
+        ([k, amount, unit, money, sign, color]) =>
+          `<div class="row"><span>${k}<br><small>${num(amount, unit === 'm³' ? 2 : 1)} ${unit}</small></span><div class="bar"><span style="width:${((amount || 0) / mx) * 100}%;background:${color}"></span></div><em>${sign} ${eur(money)}</em></div>`
+      )
+      .join('');
+  }
+
+  saldoHtml(net) {
+    if (net == null) return '';
+    const plus = net >= 0;
+    return `<div class="saldo"><span class="big">${plus ? '+' : '−'} ${eur(Math.abs(net))}</span><span class="badge" style="background:${plus ? 'var(--cheap)' : 'var(--dear)'}">${plus ? 'Je staat in de plus' : 'Je staat in de min'}</span></div>`;
+  }
+
+  liveHtml() {
+    const p = this.st.period;
+    const g = (k) => this.val(`live_${p}_${k}`);
+    const upd = this.e[`live_${p}_net`]?.attributes.updated;
+    return `<section>
+      <h2>Saldo ${p === 'today' ? 'vandaag' : 'deze maand'}<small>live van je P1-meter</small></h2>
+      <div class="tabs">
+        <button data-k="period" data-v="today" aria-pressed="${p === 'today'}">Vandaag</button>
+        <button data-k="period" data-v="month" aria-pressed="${p === 'month'}">Deze maand</button>
+      </div>
+      ${this.saldoHtml(g('net'))}
+      ${this.rows([
+        ['Stroom', g('import_kwh'), 'kWh', g('import_cost'), '−', 'var(--dear)'],
+        ['Teruglevering', g('export_kwh'), 'kWh', g('export_revenue'), '+', 'var(--cheap)'],
+        ['Gas', g('gas_m3'), 'm³', g('gas_cost'), '−', 'var(--mid)'],
+      ])}
+      <div class="note">Tellerstand × kwartierprijs. ${upd ? 'Bijgewerkt ' + hm(upd) + '.' : ''} Vaste kosten en de vermindering energiebelasting zitten hier niet in.</div>
+    </section>`;
+  }
+
+  accountHtml() {
+    const v = (k) => this.val('account_' + k);
+    const set = v('expected_settlement');
+    const s = this.e.account_expected_settlement;
+    const reading = s?.attributes.last_meter_reading;
+    let verdict = '';
+    if (set != null) {
+      verdict = `<div class="saldo"><span class="big">${eur(Math.abs(set))}</span><span class="badge" style="background:${set >= 0 ? 'var(--cheap)' : 'var(--dear)'}">${set >= 0 ? 'Verwacht terug' : 'Verwacht bijbetalen'}</span></div>`;
+    }
+    return `<section>
+      <h2>Afrekening Frank<small>deze maand, uit je account</small></h2>
+      ${verdict}
+      <div class="kv">
+        <span>Voorschot</span><span>${eur(v('advance_payment'))}</span>
+        <span>Verwachte kosten</span><span>${eur(v('expected_costs_month'))}</span>
+        <span>Kosten t/m ${reading ? new Date(reading).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) : 'laatste meterstand'}</span><span>${eur(v('actual_costs_until_reading'))}</span>
+        <span>Vorige factuur</span><span>${eur(v('previous_invoice'))}</span>
+      </div>
+      <h2 style="margin-top:14px">Gisteren<small>officieel</small></h2>
+      ${this.saldoHtml(v('yesterday_net'))}
+      ${this.rows([
+        ['Stroom', v('yesterday_import_kwh'), 'kWh', v('yesterday_import_cost'), '−', 'var(--dear)'],
+        ['Teruglevering', v('yesterday_export_kwh'), 'kWh', v('yesterday_export_revenue'), '+', 'var(--cheap)'],
+        ['Gas', v('yesterday_gas_m3'), 'm³', v('yesterday_gas_cost'), '−', 'var(--mid)'],
+      ])}
+      <div class="note">Frank krijgt je verbruik via de netbeheerder; dat loopt ongeveer een dag achter.</div>
+    </section>`;
+  }
+
+  bind() {
+    this.shadowRoot.querySelectorAll('button[data-k]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.st[b.dataset.k] = b.dataset.v;
+        this.render();
+      })
+    );
+    const svg = this.shadowRoot.querySelector('svg');
+    if (this._ro) this._ro.disconnect();
+    if (svg) {
+      this._ro = this._ro || new ResizeObserver(() => this.draw());
+      this._ro.observe(svg);
+    }
+  }
+
+  draw() {
+    const svg = this.shadowRoot.querySelector('svg');
+    const price = this.e && this.e.electricity_price;
+    if (!svg || !price) return;
+    const list = this.st.day === 'today' ? price.attributes.prices_today || [] : price.attributes.prices_tomorrow || [];
+    const empty = this.shadowRoot.querySelector('.empty');
+    svg.style.display = list.length ? 'block' : 'none';
+    empty.hidden = !!list.length;
+    if (!list.length) return;
+    const W = svg.clientWidth || 300, H = 200, L = 40, B = 20, T = 6;
+    const idx = this.st.mode === 'all' ? 1 : 2;
+    const d = list.map((p) => p[idx]);
+    const all = list.map((p) => p[1]);
+    const sorted = [...all].sort((a, b) => a - b);
+    const q1 = sorted[Math.floor(sorted.length / 4) - 1] ?? sorted[0];
+    const q3 = sorted[sorted.length - Math.floor(sorted.length / 4)] ?? sorted[sorted.length - 1];
+    const col = (v) => (v <= q1 ? 'var(--cheap)' : v >= q3 ? 'var(--dear)' : 'var(--mid)');
+    const mx = Math.ceil(Math.max(...d) * 20) / 20;
+    const mnRaw = Math.min(...d);
+    const lo = mnRaw < 0 ? Math.floor(mnRaw * 20) / 20 : Math.max(0, Math.floor(mnRaw * 20) / 20 - 0.05);
+    const rg = mx - lo || 0.05;
+    const n = Math.max(1, Math.round(rg / 0.05));
+    const y = (v) => T + (H - T - B) * (1 - (v - lo) / rg);
+    const bw = (W - L) / d.length;
+    const now = Date.now();
+    const cur = this.st.day === 'today' ? list.findIndex((p, i) => new Date(p[0]) <= now && (!list[i + 1] || new Date(list[i + 1][0]) > now)) : -1;
+    let s = '';
+    for (let g = 0; g <= n; g++) {
+      const v = lo + (rg * g) / n;
+      s += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--divider-color)"/><text x="${L - 5}" y="${y(v) + 4}" text-anchor="end" font-size="10" fill="var(--secondary-text-color)">${v.toFixed(2).replace('.', ',')}</text>`;
+    }
+    d.forEach((v, i) => {
+      const top = Math.min(y(v), y(Math.max(lo, 0)));
+      const h = Math.max(Math.abs(y(Math.max(lo, 0)) - y(v)), 1);
+      s += `<rect x="${L + i * bw + 0.5}" y="${top}" width="${Math.max(bw - 1, 1)}" height="${h}" rx="1" fill="${i === cur ? 'var(--pri)' : col(all[i])}" opacity="${cur >= 0 && i < cur ? 0.45 : 1}"/>`;
+    });
+    const step = W < 420 ? 6 : 3;
+    const perHour = d.length / 24;
+    for (let h = 0; h <= 24; h += step) {
+      s += `<text x="${L + h * perHour * bw}" y="${H - 5}" text-anchor="${h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}" font-size="10" fill="var(--secondary-text-color)">${String(h).padStart(2, '0')}:00</text>`;
+    }
+    svg.innerHTML = s;
+    const tip = this.shadowRoot.querySelector('.tip');
+    svg.onpointermove = (e) => {
+      const r = svg.getBoundingClientRect();
+      const i = Math.floor((e.clientX - r.left - L) / bw);
+      if (i < 0 || i >= d.length) return (tip.style.display = 'none');
+      tip.style.display = 'block';
+      tip.style.left = e.clientX - r.left + 'px';
+      tip.style.top = e.clientY - r.top + 'px';
+      tip.textContent = `${hm(list[i][0])}  ${eur(d[i], 3)}${idx === 1 ? ' all-in' : ' kaal'}`;
+    };
+    svg.onpointerleave = () => (tip.style.display = 'none');
+  }
+
+  disconnectedCallback() {
+    if (this._ro) this._ro.disconnect();
+    this._ro = null;
+  }
+}
+
+if (!customElements.get('hafrank-card')) {
+  customElements.define('hafrank-card', HAFrankCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: 'hafrank-card', name: 'HAFrank', description: 'Frank Energie kwartierprijzen en saldo', preview: true });
+}

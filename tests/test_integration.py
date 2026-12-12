@@ -1,0 +1,212 @@
+"""Instelscherm, opstarten, sensoren en live saldo, met een nagebootste Frank-API."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant import config_entries
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker, AiohttpClientMockResponse
+
+from custom_components.hafrank.const import API_URL, DOMAIN
+
+NOW = "2026-12-12 08:50:00+00:00"  # 09:50 in Nederland
+
+ACCOUNT = {
+    "me": {"advancedPaymentAmount": 120.0},
+    "monthSummary": {
+        "actualCostsUntilLastMeterReadingDate": 41.2,
+        "expectedCostsUntilLastMeterReadingDate": 43.0,
+        "expectedCosts": 131.5,
+        "lastMeterReadingDate": "2026-12-11",
+        "gasExcluded": False,
+    },
+    "periodUsageAndCosts": {
+        "electricity": {"usageTotal": 9.8, "costsTotal": 3.71},
+        "feedIn": {"usageTotal": 1.6, "costsTotal": -0.31},
+        "gas": {"usageTotal": 4.2, "costsTotal": 7.14},
+    },
+    "invoices": {
+        "previousPeriodInvoice": {"startDate": "2026-11-01", "periodDescription": "November 2026", "totalAmount": 118.4},
+        "currentPeriodInvoice": {"startDate": "2026-12-01", "periodDescription": "December 2026", "totalAmount": 120.0},
+    },
+}
+
+
+@pytest.fixture
+def frank_api(aioclient_mock: AiohttpClientMocker, prices_response: dict) -> list[dict[str, Any]]:
+    """Beantwoord elke GraphQL-query zoals Frank dat zou doen."""
+    calls: list[dict[str, Any]] = []
+
+    async def handler(method, url, data):
+        calls.append(data)
+        q = data["query"]
+        if "marketPrices" in q:
+            if data["variables"]["date"] == "2026-12-12":
+                body = prices_response
+            else:
+                body = {"data": None, "errors": [{"message": "No marketprices found for segment ELECTRICITY"}]}
+        elif "login(" in q:
+            ok = data["variables"]["password"] == "goed"
+            body = (
+                {"data": {"login": {"authToken": "A", "refreshToken": "R"}}}
+                if ok
+                else {"data": None, "errors": [{"message": "user-error:password-invalid"}]}
+            )
+        elif "userSites" in q:
+            body = {
+                "data": {
+                    "userSites": [
+                        {
+                            "reference": "SITE1",
+                            "status": "IN_DELIVERY",
+                            "segments": ["ELECTRICITY", "GAS"],
+                            "address": {"addressFormatted": "Teststraat 1"},
+                        }
+                    ]
+                }
+            }
+        elif "monthSummary" in q:
+            body = {"data": ACCOUNT}
+        else:
+            body = {"data": None, "errors": [{"message": "Graphql validation error"}]}
+        return AiohttpClientMockResponse("post", url, json=body)
+
+    aioclient_mock.post(API_URL, side_effect=handler)
+    return calls
+
+
+def _state(hass: HomeAssistant, key: str):
+    ent_reg = er.async_get(hass)
+    entry_id = next(e for e in hass.config_entries.async_entries(DOMAIN)).entry_id
+    for prefix in ("", "live_", "account_"):
+        eid = ent_reg.async_get_entity_id("binary_sensor" if key == "cheap_now" else "sensor", DOMAIN, f"{entry_id}_{prefix}{key}")
+        if eid:
+            return hass.states.get(eid)
+    raise AssertionError(f"Geen entiteit voor {key}")
+
+
+async def _setup_meters(hass: HomeAssistant) -> None:
+    hass.states.async_set("sensor.p1_import", "1000.000", {"unit_of_measurement": "kWh", "device_class": "energy"})
+    hass.states.async_set("sensor.p1_export", "500.000", {"unit_of_measurement": "kWh", "device_class": "energy"})
+    hass.states.async_set("sensor.p1_gas", "2000.000", {"unit_of_measurement": "m³", "device_class": "gas"})
+
+
+METERS = {
+    "import_sensor": "sensor.p1_import",
+    "export_sensor": "sensor.p1_export",
+    "gas_sensor": "sensor.p1_gas",
+    "feed_in_mode": "auto",
+    "feed_in_markup": 0.0,
+}
+
+
+@pytest.mark.freeze_time(NOW)
+async def test_prices_only_with_live_balance(hass: HomeAssistant, frank_api, freezer: FrozenDateTimeFactory) -> None:
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    await _setup_meters(hass)
+
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    assert result["type"] is FlowResultType.MENU
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "prices_only"})
+    assert result["step_id"] == "meters"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], METERS)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    price = _state(hass, "electricity_price")
+    # 09:45-10:00 NL: 0,3704 all-in (zie fixture)
+    assert float(price.state) == pytest.approx(0.3704, abs=1e-4)
+    assert price.attributes["level"] == "normaal"
+    assert len(price.attributes["prices_today"]) == 96
+    assert price.attributes["prices_tomorrow"] == []
+    assert _state(hass, "cheap_now").state == "off"
+    assert float(_state(hass, "price_min").state) == pytest.approx(0.3104, abs=1e-4)
+    assert _state(hass, "cheapest_hour").state.startswith("2026-12-12T22:")
+    assert float(_state(hass, "gas_price").state) > 1
+    # T/m 2026 saldering: teruglevering telt tegen de all-in prijs.
+    assert _state(hass, "feed_in_price").state == price.state
+
+    # De stand bij het opstarten is het nulpunt: 1,5 kWh verbruik, 0,5 kWh terug, 0,1 m³ gas.
+    hass.states.async_set("sensor.p1_import", "1001.500", {"unit_of_measurement": "kWh"})
+    hass.states.async_set("sensor.p1_export", "500.500", {"unit_of_measurement": "kWh"})
+    hass.states.async_set("sensor.p1_gas", "2000.100", {"unit_of_measurement": "m³"})
+    await hass.async_block_till_done()
+    data = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.live
+    assert data.today.import_kwh == pytest.approx(1.5)
+    assert data.today.import_cost == pytest.approx(1.5 * 0.3704, abs=1e-3)
+    assert data.today.export_kwh == pytest.approx(0.5)
+    assert data.today.export_revenue == pytest.approx(0.5 * 0.3704, abs=1e-3)
+    assert data.today.gas_m3 == pytest.approx(0.1)
+    assert data.this_month.import_kwh == pytest.approx(1.5)
+
+    # Wijzigingen binnen 10 s komen alsnog door (nalevering).
+    hass.states.async_set("sensor.p1_export", "500.800", {"unit_of_measurement": "kWh"})
+    await hass.async_block_till_done()
+    freezer.tick(11)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert float(_state(hass, "today_export_kwh").state) == pytest.approx(0.8)
+
+    # Na 10 s worden de sensoren bijgewerkt.
+    freezer.tick(15)
+    hass.states.async_set("sensor.p1_import", "1003.100", {"unit_of_measurement": "kWh"})
+    await hass.async_block_till_done()
+    net = float(_state(hass, "today_net").state)
+    assert net == pytest.approx(data.today.net, abs=1e-3)
+    assert net < 0
+
+
+async def test_live_ignores_first_reading_and_resets(hass: HomeAssistant, frank_api, freezer: FrozenDateTimeFactory) -> None:
+    """Meterstand die al bestond telt niet als verbruik; een reset van de teller ook niet."""
+    freezer.move_to(NOW)
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    await _setup_meters(hass)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "prices_only"})
+    await hass.config_entries.flow.async_configure(result["flow_id"], METERS)
+    await hass.async_block_till_done()
+    live = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.live
+
+    for value in ("1000.000", "1000.200", "3.000", "3.100"):
+        hass.states.async_set("sensor.p1_import", value, {"unit_of_measurement": "kWh"})
+        await hass.async_block_till_done()
+    assert live.today.import_kwh == pytest.approx(0.3)
+
+    # Volgende dag: dagteller weer op nul, maandteller loopt door.
+    freezer.move_to("2026-12-12 23:00:01+00:00")
+    live._midnight(datetime.fromisoformat("2026-12-13T00:00:01+01:00"))
+    assert live.today.import_kwh == 0
+    assert live.this_month.import_kwh == pytest.approx(0.3)
+
+
+@pytest.mark.freeze_time(NOW)
+async def test_login_flow_and_account(hass: HomeAssistant, frank_api) -> None:
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "login"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"email": "jij@voorbeeld.nl", "password": "fout"})
+    assert result["errors"] == {"base": "invalid_auth"}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"email": "jij@voorbeeld.nl", "password": "goed"})
+    assert result["step_id"] == "meters"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"feed_in_mode": "auto", "feed_in_markup": 0.0})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Frank Energie – Teststraat 1"
+    assert "password" not in result["data"]
+    assert result["data"]["auth_token"] == "A"
+    await hass.async_block_till_done()
+
+    assert float(_state(hass, "advance_payment").state) == 120.0
+    assert float(_state(hass, "expected_settlement").state) == pytest.approx(120.0 - 131.5)
+    assert float(_state(hass, "yesterday_export_revenue").state) == pytest.approx(0.31)
+    assert float(_state(hass, "yesterday_net").state) == pytest.approx(0.31 - 3.71 - 7.14)
+    assert float(_state(hass, "previous_invoice").state) == pytest.approx(118.4)
+    # Account-query stuurt het token mee.
+    acc = [c for c in frank_api if "monthSummary" in c["query"]]
+    assert acc and acc[0]["variables"] == {"site": "SITE1", "date": "2026-12-11"}

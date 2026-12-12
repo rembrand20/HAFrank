@@ -1,5 +1,7 @@
 # Voorstel: HAFrank
 
+> **Status:** gekozen voor optie A. Versie 0.1 is gebouwd; zie de README. Je keuzes: HomeWizard P1, zonnepanelen, stroom en gas, terugleververgoeding vanaf 2027 nog onbekend (instelbaar).
+
 Een Home Assistant-integratie plus dashboardkaart voor Frank Energie: stroomprijzen per kwartier, en (na inloggen) of je in de plus of de min staat.
 
 Mock-up: [`docs/mockup.html`](mockup.html). Open hem in een browser; de prijzen erin zijn echte Frank-kwartierprijzen van 12 december 2026.

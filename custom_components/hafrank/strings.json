@@ -1,0 +1,197 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add Frank Energie",
+        "description": "Log in for usage, costs and advance payment, or use quarter-hour prices only.",
+        "menu_options": {
+          "login": "Log in with my Frank account",
+          "prices_only": "Prices only, no login"
+        }
+      },
+      "login": {
+        "title": "Log in to Frank",
+        "description": "Your password is not stored, only the token Frank returns.",
+        "data": {
+          "email": "Email",
+          "password": "Password"
+        }
+      },
+      "site": {
+        "title": "Choose address",
+        "description": "You have several addresses with Frank.",
+        "data": {
+          "site_reference": "Address"
+        }
+      },
+      "meters": {
+        "title": "Live balance from your P1 meter",
+        "description": "Choose the meter totals of your P1 meter (HomeWizard is suggested automatically). HAFrank then calculates per quarter hour what you pay and get back today. Leave empty to skip.",
+        "data": {
+          "import_sensor": "Electricity imported (total, kWh)",
+          "export_sensor": "Electricity exported (total, kWh)",
+          "gas_sensor": "Gas (total, m³)",
+          "feed_in_mode": "Feed-in compensation",
+          "feed_in_markup": "Markup on market price for feed-in"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Log in again",
+        "description": "Your Frank session expired. Enter the password for {email}.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid email or password",
+      "cannot_connect": "Cannot reach Frank, try again later",
+      "no_sites": "No delivery address found in this account"
+    },
+    "abort": {
+      "already_configured": "Already configured",
+      "reauth_successful": "Logged in again"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HAFrank settings",
+        "description": "Choose the meter totals of your P1 meter (HomeWizard is suggested automatically). HAFrank then calculates per quarter hour what you pay and get back today. Leave empty to skip.",
+        "data": {
+          "import_sensor": "Electricity imported (total, kWh)",
+          "export_sensor": "Electricity exported (total, kWh)",
+          "gas_sensor": "Gas (total, m³)",
+          "feed_in_mode": "Feed-in compensation",
+          "feed_in_markup": "Markup on market price for feed-in"
+        }
+      }
+    }
+  },
+  "selector": {
+    "feed_in_mode": {
+      "options": {
+        "auto": "Automatic: net metering until 2026, market price after",
+        "saldering": "Net metering (feed-in at all-in price)",
+        "marktprijs": "Market price + markup (no net metering)"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "electricity_price": {
+        "name": "Electricity price"
+      },
+      "electricity_market_price": {
+        "name": "Electricity market price"
+      },
+      "feed_in_price": {
+        "name": "Feed-in price"
+      },
+      "price_min": {
+        "name": "Lowest price today"
+      },
+      "price_max": {
+        "name": "Highest price today"
+      },
+      "price_avg": {
+        "name": "Average price today"
+      },
+      "cheapest_hour": {
+        "name": "Cheapest hour"
+      },
+      "cheapest_2_hours": {
+        "name": "Cheapest 2 hours"
+      },
+      "gas_price": {
+        "name": "Gas price"
+      },
+      "today_import_kwh": {
+        "name": "Imported today"
+      },
+      "today_import_cost": {
+        "name": "Electricity cost today"
+      },
+      "today_export_kwh": {
+        "name": "Exported today"
+      },
+      "today_export_revenue": {
+        "name": "Feed-in revenue today"
+      },
+      "today_gas_m3": {
+        "name": "Gas today"
+      },
+      "today_gas_cost": {
+        "name": "Gas cost today"
+      },
+      "today_net": {
+        "name": "Balance today"
+      },
+      "month_import_kwh": {
+        "name": "Imported this month"
+      },
+      "month_import_cost": {
+        "name": "Electricity cost this month"
+      },
+      "month_export_kwh": {
+        "name": "Exported this month"
+      },
+      "month_export_revenue": {
+        "name": "Feed-in revenue this month"
+      },
+      "month_gas_m3": {
+        "name": "Gas this month"
+      },
+      "month_gas_cost": {
+        "name": "Gas cost this month"
+      },
+      "month_net": {
+        "name": "Balance this month"
+      },
+      "advance_payment": {
+        "name": "Monthly advance payment"
+      },
+      "expected_costs_month": {
+        "name": "Expected costs this month"
+      },
+      "actual_costs_until_reading": {
+        "name": "Costs until last meter reading"
+      },
+      "expected_settlement": {
+        "name": "Expected refund (+) or extra payment (−)"
+      },
+      "yesterday_import_kwh": {
+        "name": "Imported yesterday"
+      },
+      "yesterday_import_cost": {
+        "name": "Electricity cost yesterday"
+      },
+      "yesterday_export_kwh": {
+        "name": "Exported yesterday"
+      },
+      "yesterday_export_revenue": {
+        "name": "Feed-in revenue yesterday"
+      },
+      "yesterday_gas_m3": {
+        "name": "Gas yesterday"
+      },
+      "yesterday_gas_cost": {
+        "name": "Gas cost yesterday"
+      },
+      "yesterday_net": {
+        "name": "Balance yesterday"
+      },
+      "previous_invoice": {
+        "name": "Previous invoice"
+      },
+      "current_invoice": {
+        "name": "Current invoice"
+      }
+    },
+    "binary_sensor": {
+      "cheap_now": {
+        "name": "Electricity cheap now"
+      }
+    }
+  }
+}
