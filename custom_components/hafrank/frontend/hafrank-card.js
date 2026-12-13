@@ -1,7 +1,7 @@
 /* HAFrank dashboardkaart. Wordt automatisch geladen door de integratie.
  *
  * type: custom:hafrank-card
- * show: [prices, live, account, year]   # optioneel, standaard alles wat beschikbaar is
+ * show: [account, year, prices, live]   # optioneel, standaard alles wat beschikbaar is
  * title: Frank Energie            # optioneel
  */
 const CSS = `
@@ -9,7 +9,15 @@ const CSS = `
 ha-card{padding:16px}
 h2{margin:0;font-size:16px;font-weight:500;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 h2 small,.sub{font-weight:400;color:var(--secondary-text-color);font-size:13px}
-section+section{border-top:1px solid var(--divider-color);margin-top:16px;padding-top:16px}
+section+section,[data-part]+[data-part]{border-top:1px solid var(--divider-color);margin-top:16px;padding-top:16px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0 4px}
+.tiles div{background:var(--secondary-background-color);border-radius:12px;padding:10px 6px;text-align:center;display:flex;flex-direction:column;gap:2px}
+.tiles span{font-size:13px;color:var(--secondary-text-color)}
+.tiles b{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tiles small{font-size:11px}
+.tiles .diff.back{background:var(--cheap);color:#fff}.tiles .diff.extra{background:var(--dear);color:#fff}
+.tiles .diff.back span,.tiles .diff.extra span{color:inherit;opacity:.85}
+@media (max-width:380px){.tiles b{font-size:16px}}
 .now{display:flex;gap:12px 24px;flex-wrap:wrap;align-items:flex-end;margin:10px 0 4px}
 .big{font-size:40px;line-height:1;font-weight:500}
 .big sub{font-size:14px;font-weight:400;color:var(--secondary-text-color);vertical-align:baseline;margin-left:3px}
@@ -114,9 +122,9 @@ class HAFrankCard extends HTMLElement {
     if (!price) {
       parts.push(['empty', `<h2>${esc(this.config.title || 'Frank Energie')}</h2><p class="note">Geen HAFrank-sensoren gevonden. Is de integratie ingesteld?</p>`]);
     } else {
+      if (this.e.account_month_difference && this.show('account')) parts.push(['account', this.accountHtml()]);
       if (this.show('prices')) parts.push(['prices', this.pricesHtml(price)]);
       if (this.e.live_today_net && this.show('live')) parts.push(['live', this.liveHtml()]);
-      if (this.e.account_month_difference && this.show('account')) parts.push(['account', this.accountHtml()]);
     }
     const keys = parts.map(([k]) => k).join(',');
     if (keys !== this._keys) {
@@ -214,62 +222,73 @@ class HAFrankCard extends HTMLElement {
     </section>`;
   }
 
+  // Drie tegels zoals in de Frank-app: Verwacht, Werkelijk en Verschil.
+  tilesHtml(expected, actual, diff) {
+    const back = diff != null && diff <= 0;
+    const cls = diff == null ? '' : back ? ' back' : ' extra';
+    const label = diff == null ? '' : `<small>${back ? 'je krijgt terug' : 'je betaalt bij'}</small>`;
+    return `<div class="tiles">
+      <div><span>Verwacht</span><b>${eur(expected)}</b></div>
+      <div><span>Werkelijk</span><b>${eur(actual)}</b></div>
+      <div class="diff${cls}"><span>Verschil</span><b>${diff == null ? '–' : (diff < 0 ? '−' : '+') + ' ' + eur(Math.abs(diff))}</b>${label}</div>
+    </div>`;
+  }
+
   accountHtml() {
     const v = (k) => this.val('account_' + k);
-    const diff = v('month_difference');
     const reading = this.e.account_month_difference?.attributes.last_meter_reading;
-    const until = reading ? new Date(reading).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' }) : 'laatste meterstand';
-    let verdict = '';
-    if (diff != null) {
-      const back = diff <= 0;
-      verdict = `<div class="saldo"><span class="big">${back ? '−' : '+'} ${eur(Math.abs(diff))}</span><span class="badge" style="background:${back ? 'var(--cheap)' : 'var(--dear)'}">${back ? 'Je krijgt terug' : 'Je betaalt bij'}</span></div>`;
-    }
+    const until = reading ? new Date(reading).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' }) : 'de laatste meterstand';
     return `<section>
-      <h2>Deze maand bij Frank<small>t/m ${until}</small></h2>
-      ${verdict}
+      <h2>Deze maand bij Frank<small>Overzicht t/m ${until}</small></h2>
+      ${this.tilesHtml(v('expected_costs_until_reading'), v('actual_costs_until_reading'), v('month_difference'))}
       <div class="kv">
-        <span>Verwacht</span><span>${eur(v('expected_costs_until_reading'))}</span>
-        <span>Werkelijk</span><span>${eur(v('actual_costs_until_reading'))}</span>
         <span>Prognose verschil einde maand</span><span>${signed(v('month_forecast'))}</span>
         <span>Termijnfactuur deze maand</span><span>${eur(v('current_invoice'))}</span>
         <span>Vorige factuur</span><span>${eur(v('previous_invoice'))}</span>
       </div>
       <div class="note">Het verschil wordt twee maanden later met je factuur verrekend.</div>
-    </section>${this.yearHtml()}<section>
-      ${this.dayHtml()}
-      ${this.rows([
-        ['Stroom', v('yesterday_import_kwh'), 'kWh', v('yesterday_import_cost'), '−', 'var(--dear)'],
-        ['Teruglevering', v('yesterday_export_kwh'), 'kWh', v('yesterday_export_revenue'), '+', 'var(--cheap)'],
-        ['Gas', v('yesterday_gas_m3'), 'm³', v('yesterday_gas_cost'), '−', 'var(--mid)'],
-      ])}
-      ${this.yesterdayCheck()}
-      <div class="note">Inclusief energiebelasting, zonder vaste kosten en netbeheer. Frank krijgt je verbruik via de netbeheerder; dat loopt ongeveer een dag achter.</div>
-    </section>`;
+    </section><section>${this.dayHtml()}</section>${this.yearHtml()}`;
   }
 
   dayHtml() {
     const s = this.e.account_day_difference;
     const a = s?.attributes || {};
-    const diff = this.val('account_day_difference');
-    const day = a.day_date ? new Date(a.day_date).toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'long' }) : 'gisteren';
-    const net = this.val('account_yesterday_net');
-    const costs = net == null ? null : -net;
-    let top = '';
-    if (diff != null) {
-      const back = diff <= 0;
-      top = `<div class="saldo"><span class="big">${back ? '−' : '+'} ${eur(Math.abs(diff))}</span><span class="badge" style="background:${back ? 'var(--cheap)' : 'var(--dear)'}">${back ? 'Je krijgt terug' : 'Je betaalt bij'}</span></div>
-      <div class="kv">
-        <span>Verwacht</span><span>${eur(a.day_expected)}</span>
-        <span>Werkelijk</span><span>${eur(a.day_actual)}</span>
-      </div>`;
-    } else if (s) {
-      top = `<div class="note">Het verschil met wat Frank verwachtte (zoals in de app) zie je vanaf morgen: HAFrank moet de stand van Frank daarvoor twee dagen achter elkaar zien.</div>`;
-    }
+    const v = (k) => this.val('account_' + k);
+    const day = a.day_date ? new Date(a.day_date).toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'long' }) : 'Gisteren';
     const title = day.charAt(0).toUpperCase() + day.slice(1);
-    const costsRow = diff == null ? `<div class="kv"><span>Kosten deze dag</span><span>${eur(costs)}</span></div>` : '';
+    const diff = v('day_difference');
+    const top =
+      diff != null
+        ? this.tilesHtml(a.day_expected, a.day_actual, diff)
+        : `<div class="note">Verwacht, werkelijk en verschil per dag zie je vanaf morgen: HAFrank moet de stand van Frank daarvoor twee dagen achter elkaar zien.</div>`;
     return `<h2>${title}<small>volgens Frank</small></h2>
       ${top}
-      ${costsRow}`;
+      ${this.splitHtml()}
+      ${this.yesterdayCheck()}`;
+  }
+
+  // Verdeling van de dag: verbruik per soort en ongeveer welk deel van de kosten.
+  // Het bedrag zelf is Frank's 'Werkelijk' hierboven (met vaste kosten en belastingen).
+  splitHtml() {
+    const v = (k) => this.val('account_' + k);
+    const items = [
+      ['Stroom', v('yesterday_import_kwh'), 'kWh', v('yesterday_import_cost'), 'var(--dear)'],
+      ['Gas', v('yesterday_gas_m3'), 'm³', v('yesterday_gas_cost'), 'var(--mid)'],
+      ['Teruglevering', v('yesterday_export_kwh'), 'kWh', v('yesterday_export_revenue'), 'var(--cheap)'],
+    ].filter((r) => r[1] != null);
+    if (!items.length) return '';
+    const costs = items.filter((r) => r[0] !== 'Teruglevering').reduce((t, r) => t + (r[3] || 0), 0);
+    const share = (r) => (costs > 0 && r[3] != null ? (r[0] === 'Teruglevering' ? -r[3] : r[3]) / costs : null);
+    const rows = items
+      .map((r) => {
+        const sh = share(r);
+        const pct = sh == null ? '–' : Math.abs(sh) < 0.01 ? '< 1%' : (sh < 0 ? '−' : '') + '±' + Math.round(Math.abs(sh) * 100) + '%';
+        const w = sh == null ? 0 : Math.min(100, Math.abs(sh) * 100);
+        return `<div class="row"><span>${r[0]}<br><small>${num(r[1], r[2] === 'm³' ? 2 : 1)} ${r[2]}</small></span><div class="bar"><span style="width:${w}%;background:${r[4]}"></span></div><em>${pct}</em></div>`;
+      })
+      .join('');
+    return `<div class="sub" style="margin-top:12px">Verdeling van de kosten (indicatief)</div>${rows}
+      <div class="note">Verbruik volgens Frank. Het bedrag is 'Werkelijk' hierboven; daar zitten ook vaste kosten, netbeheer en belastingen in.</div>`;
   }
 
   yesterdayCheck() {

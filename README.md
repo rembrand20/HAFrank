@@ -35,7 +35,7 @@ Optioneel:
 ```yaml
 type: custom:hafrank-card
 title: Stroom
-show: [prices, live, account, year]   # kies welke delen je wilt zien
+show: [account, year, prices, live]   # kies welke delen je wilt zien (volgorde op de kaart ligt vast: Frank, prijzen, live)
 ```
 
 De kaart zoekt de HAFrank-sensoren zelf op, ook als je ze een andere naam geeft.

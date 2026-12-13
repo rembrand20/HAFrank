@@ -7,6 +7,12 @@ Versienummers volgen [SemVer](https://semver.org/lang/nl/): `MAJOR.MINOR.PATCH`.
 
 Elke versie is een GitHub-release; HACS laat je daaruit kiezen.
 
+## 0.2.0 – 13 december 2026
+
+- Kaart: "Deze maand bij Frank" staat nu bovenaan, met drie tegels zoals in de Frank-app: Verwacht, Werkelijk en Verschil.
+- Kaart: de dag (bijvoorbeeld "Za 12 december") met dezelfde drie tegels, uit Frank's eigen cijfers.
+- Kaart: stroom, gas en teruglevering per dag tonen nu verbruik en ongeveer aandeel in de kosten (indicatief), in plaats van een eigen bedrag dat kon afwijken van Frank's "Werkelijk".
+
 ## 0.1.1 – 13 december 2026
 
 Eerste genummerde versie.
