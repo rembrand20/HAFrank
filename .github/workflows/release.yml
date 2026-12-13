@@ -1,0 +1,32 @@
+name: Release
+
+# Nieuwe versie in manifest.json op main → automatisch een tag en GitHub-release,
+# met de tekst uit CHANGELOG.md. HACS toont dan dat versienummer.
+on:
+  push:
+    branches: [main]
+    paths: [custom_components/hafrank/manifest.json, CHANGELOG.md]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versie bepalen
+        id: v
+        run: echo "version=$(jq -r .version custom_components/hafrank/manifest.json)" >> "$GITHUB_OUTPUT"
+      - name: Release maken als die nog niet bestaat
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "v$VERSION bestaat al"; exit 0
+          fi
+          awk -v v="$VERSION" '$0 ~ "^## "v" " {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Versie $VERSION" > notes.md
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md
