@@ -237,6 +237,10 @@ async def test_login_flow_and_account(hass: HomeAssistant, frank_api) -> None:
     assert y.attributes["complete"] is False
     assert y.attributes["hours_with_data"] == 12
     assert y.attributes["hours_sum"] == pytest.approx(9.6)
+    # Eerste dag: nog geen dagverschil, wel de datum.
+    d = _state(hass, "day_difference")
+    assert d.state == "unknown"
+    assert d.attributes["day_date"]
 
     # Diagnose bevat het ruwe antwoord, zonder tokens of e-mailadres.
     from custom_components.hafrank.diagnostics import async_get_config_entry_diagnostics
@@ -312,6 +316,26 @@ def test_remember_month() -> None:
     # Een oudere, onvolledige stand overschrijft een afgesloten maand niet.
     assert not remember_month(hist, {"last_meter_reading": "2026-11-15", "month_difference": 99.0})
     assert hist["2026-11"]["difference"] == -35.0
+
+
+def test_day_difference_like_the_app() -> None:
+    """Dagverschil = stand t/m dag D min stand t/m dag D−1 (cijfers van 11 dec uit de Frank-app)."""
+    from custom_components.hafrank.coordinator import day_summary, remember_day
+
+    days: dict = {}
+    first = {"last_meter_reading": "2026-12-10", "actual_costs_until_reading": 155.84, "expected_costs_until_reading": 217.92}
+    assert remember_day(days, first)
+    # Eén dag gezien: nog geen dagverschil.
+    assert day_summary(days, datetime(2026, 12, 10).date())["day_difference"] is None
+    remember_day(days, {"last_meter_reading": "2026-12-11", "actual_costs_until_reading": 166.74, "expected_costs_until_reading": 239.71})
+    d = day_summary(days, datetime(2026, 12, 11).date())
+    assert d == {"day_date": "2026-12-11", "day_expected": 21.79, "day_actual": 10.9, "day_difference": -10.89}
+    # Op de 1e van de maand is de maandstand zelf de dag.
+    remember_day(days, {"last_meter_reading": "2027-01-01", "actual_costs_until_reading": 12.0, "expected_costs_until_reading": 20.0})
+    assert day_summary(days, datetime(2027, 1, 1).date())["day_difference"] == -8.0
+    # Oude dagen worden opgeruimd.
+    remember_day(days, {"last_meter_reading": "2027-03-31", "actual_costs_until_reading": 1.0, "expected_costs_until_reading": 1.0})
+    assert "2026-12-10" not in days
 
 
 async def test_backfill_from_history(hass: HomeAssistant, frank_api, freezer: FrozenDateTimeFactory) -> None:

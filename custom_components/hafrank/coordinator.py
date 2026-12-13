@@ -79,11 +79,16 @@ class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Frank geeft alleen de lopende maand; eerdere maanden onthouden we zelf.
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"hafrank.{entry.entry_id}.months")
         self.history: dict[str, dict[str, Any]] = {}
+        # Frank geeft per dag geen 'verwacht'; we onthouden de maandstand per meterstanddag
+        # en rekenen het dagverschil uit het verschil met de dag ervoor.
+        self._day_store: Store[dict[str, Any]] = Store(hass, 1, f"hafrank.{entry.entry_id}.days")
+        self.days: dict[str, dict[str, Any]] = {}
         self.last_raw: dict[str, Any] | None = None
         self.prices = prices
 
     async def _async_setup(self) -> None:
         self.history = (await self._store.async_load() or {}).get("months", {})
+        self.days = (await self._day_store.async_load() or {}).get("days", {})
 
     async def _fetch(self) -> dict[str, Any]:
         yesterday = dt_util.now().date() - timedelta(days=1)
@@ -109,6 +114,9 @@ class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._energy_tax(data)
         if remember_month(self.history, data):
             self._store.async_delay_save(lambda: {"months": self.history}, 10)
+        if remember_day(self.days, data):
+            self._day_store.async_delay_save(lambda: {"days": self.days}, 10)
+        data.update(day_summary(self.days, _date(data.get("last_meter_reading"))))
         data["contract_start_api"] = _site_start(raw, self.entry.data[CONF_SITE_REFERENCE])
         data["year"] = self.year(data)
         return data
@@ -179,6 +187,44 @@ def remember_month(history: dict[str, dict[str, Any]], data: dict[str, Any]) -> 
             old["final"] = True
             changed = True
     return changed
+
+
+DAYS_KEPT = 70
+
+
+def remember_day(days: dict[str, dict[str, Any]], data: dict[str, Any]) -> bool:
+    """Bewaar Werkelijk en Verwacht t/m de laatste meterstand, per meterstanddag."""
+    reading = _date(data.get("last_meter_reading"))
+    actual, expected = data.get("actual_costs_until_reading"), data.get("expected_costs_until_reading")
+    if reading is None or actual is None or expected is None:
+        return False
+    rec = {"actual": round(actual, 2), "expected": round(expected, 2)}
+    key = reading.isoformat()
+    changed = days.get(key) != rec
+    days[key] = rec
+    oldest = (reading - timedelta(days=DAYS_KEPT)).isoformat()
+    for k in [k for k in days if k < oldest]:
+        del days[k]
+        changed = True
+    return changed
+
+
+def day_summary(days: dict[str, dict[str, Any]], reading: date | None) -> dict[str, Any]:
+    """Verwacht, werkelijk en verschil van de dag van de laatste meterstand, zoals in de Frank-app.
+    Op de 1e van de maand is dat de maandstand zelf; anders de stand min die van de dag ervoor."""
+    empty = {"day_date": reading.isoformat() if reading else None, "day_expected": None, "day_actual": None, "day_difference": None}
+    if reading is None or reading.isoformat() not in days:
+        return empty
+    cur = days[reading.isoformat()]
+    if reading.day == 1:
+        prev = {"actual": 0.0, "expected": 0.0}
+    else:
+        prev = days.get((reading - timedelta(days=1)).isoformat())
+        if prev is None:
+            return empty  # de dag ervoor hebben we niet gezien (net geïnstalleerd of HA stond uit)
+    actual = round(cur["actual"] - prev["actual"], 2)
+    expected = round(cur["expected"] - prev["expected"], 2)
+    return {**empty, "day_expected": expected, "day_actual": actual, "day_difference": round(actual - expected, 2)}
 
 
 def _num(value: Any) -> float | None:

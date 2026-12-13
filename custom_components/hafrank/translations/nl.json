@@ -212,6 +212,9 @@
       "month_forecast": {
         "name": "Prognose verschil einde maand"
       },
+      "day_difference": {
+        "name": "Verschil per dag (− = terug)"
+      },
       "year_total": {
         "name": "Verschil dit contractjaar"
       },

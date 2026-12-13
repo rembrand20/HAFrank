@@ -254,6 +254,7 @@ ACCOUNT_SENSORS: tuple[tuple[str, str | None], ...] = (
     ("expected_costs_until_reading", CURRENCY_EURO),
     ("month_difference", CURRENCY_EURO),
     ("month_forecast", CURRENCY_EURO),
+    ("day_difference", CURRENCY_EURO),
     ("year_total", CURRENCY_EURO),
     ("year_settled", CURRENCY_EURO),
     ("year_pending", CURRENCY_EURO),
@@ -276,6 +277,7 @@ ACCOUNT_EXTRA = {
     "actual_costs_until_reading": ("last_meter_reading",),
     "expected_costs_until_reading": ("last_meter_reading",),
     "month_difference": ("last_meter_reading", "expected_costs_until_reading", "actual_costs_until_reading"),
+    "day_difference": ("day_date", "day_expected", "day_actual"),
     "previous_invoice": ("previous_invoice_period",),
     "current_invoice": ("current_invoice_period",),
 }

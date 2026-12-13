@@ -236,8 +236,7 @@ class HAFrankCard extends HTMLElement {
       </div>
       <div class="note">Het verschil wordt twee maanden later met je factuur verrekend.</div>
     </section>${this.yearHtml()}<section>
-      <h2>Gisteren<small>officieel</small></h2>
-      ${this.saldoHtml(v('yesterday_net'))}
+      ${this.dayHtml()}
       ${this.rows([
         ['Stroom', v('yesterday_import_kwh'), 'kWh', v('yesterday_import_cost'), '−', 'var(--dear)'],
         ['Teruglevering', v('yesterday_export_kwh'), 'kWh', v('yesterday_export_revenue'), '+', 'var(--cheap)'],
@@ -246,6 +245,31 @@ class HAFrankCard extends HTMLElement {
       ${this.yesterdayCheck()}
       <div class="note">Inclusief energiebelasting, zonder vaste kosten en netbeheer. Frank krijgt je verbruik via de netbeheerder; dat loopt ongeveer een dag achter.</div>
     </section>`;
+  }
+
+  dayHtml() {
+    const s = this.e.account_day_difference;
+    const a = s?.attributes || {};
+    const diff = this.val('account_day_difference');
+    const day = a.day_date ? new Date(a.day_date).toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'long' }) : 'gisteren';
+    const net = this.val('account_yesterday_net');
+    const costs = net == null ? null : -net;
+    let top = '';
+    if (diff != null) {
+      const back = diff <= 0;
+      top = `<div class="saldo"><span class="big">${back ? '−' : '+'} ${eur(Math.abs(diff))}</span><span class="badge" style="background:${back ? 'var(--cheap)' : 'var(--dear)'}">${back ? 'Je krijgt terug' : 'Je betaalt bij'}</span></div>
+      <div class="kv">
+        <span>Verwacht</span><span>${eur(a.day_expected)}</span>
+        <span>Werkelijk</span><span>${eur(a.day_actual)}</span>
+      </div>`;
+    } else if (s) {
+      top = `<div class="note">Het verschil met wat Frank verwachtte (zoals in de app) zie je vanaf morgen: HAFrank moet de stand van Frank daarvoor twee dagen achter elkaar zien.</div>`;
+    }
+    const title = day.charAt(0).toUpperCase() + day.slice(1);
+    const costsRow = diff == null ? `<div class="kv"><span>Kosten deze dag</span><span>${eur(costs)}</span></div>` : '';
+    return `<h2>${title}<small>volgens Frank</small></h2>
+      ${top}
+      ${costsRow}`;
   }
 
   yesterdayCheck() {
