@@ -35,7 +35,7 @@ Optioneel kies je per onderdeel wat je ziet. Dat kan met vinkjes in de kaartedit
 ```yaml
 type: custom:hafrank-card
 title: Stroom
-show: [month, day, split, year, prices, live]
+show: [month, day, split, chart, year, prices, live]
 ```
 
 | Onderdeel | Wat je ziet |
@@ -43,6 +43,7 @@ show: [month, day, split, year, prices, live]
 | `month` | Deze maand bij Frank: verwacht, werkelijk, verschil, prognose en facturen |
 | `day` | Dag bij Frank: verwacht, werkelijk, verschil (zoals in de app) |
 | `split` | Verdeling stroom, gas en teruglevering van die dag |
+| `chart` | Ontwikkeling: verschil per dag (deze maand) en per maand (dit contractjaar), zoals in de Frank-app |
 | `year` | Contractjaar en jaarafrekening |
 | `prices` | Stroomprijs per kwartier, grafiek en goedkoopste uren |
 | `live` | Vandaag: schatting van je P1-meter (alleen met P1-meter) |
@@ -62,7 +63,7 @@ Frank verrekent elke maand het **verschil** tussen verwacht en werkelijk, twee m
 
 Het contractjaar begint op je leverdatum bij Frank, die HAFrank zelf ophaalt. Loopt jouw contractjaar anders, pas het dan aan via de integratie → **Configureren** → *Contractjaar en eerdere maanden*.
 
-Frank's API geeft alleen de **lopende maand**. HAFrank onthoudt daarom vanaf de installatie elke maand zelf. Maanden van vóór de installatie vul je eenmalig in op hetzelfde scherm: neem per maand het **Verschil** over uit de Frank-app.
+HAFrank haalt het verschil van elke maand van je contractjaar bij Frank op (verwacht en werkelijk per maand), ook van maanden vóór de installatie. Heeft Frank voor een maand geen cijfers, dan kun je die op hetzelfde scherm zelf invullen: neem het **Verschil** over uit de Frank-app. Frank's eigen cijfers gaan altijd voor.
 
 ## Teruglevering en het einde van salderen
 

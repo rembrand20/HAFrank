@@ -290,7 +290,7 @@ ACCOUNT_EXTRA = {
 
 class AccountSensor(CoordinatorEntity[AccountCoordinator], SensorEntity):
     _attr_has_entity_name = True
-    _unrecorded_attributes = frozenset({"months", "termijnen", "missing_months", "hours"})
+    _unrecorded_attributes = frozenset({"months", "termijnen", "missing_months", "hours", "days"})
 
     def __init__(self, entry: HAFrankConfigEntry, key: str, unit: str | None) -> None:
         super().__init__(entry.runtime_data.account)  # type: ignore[arg-type]
@@ -341,6 +341,9 @@ class AccountSensor(CoordinatorEntity[AccountCoordinator], SensorEntity):
         if self._key == "yesterday_import_kwh":
             attrs["hours_sum"] = self.coordinator.data.get("yesterday_hours_sum")
             attrs["hours"] = self.coordinator.data.get("yesterday_hours")
+        if self._key == "month_difference":
+            # Verschil per dag deze maand, voor de grafiek 'Ontwikkeling'.
+            attrs["days"] = self.coordinator.data.get("month_days_series")
         if self._key == "month_forecast":
             attrs["expected_costs_month"] = self.coordinator.data.get("expected_costs_month")
         if self._key == "current_invoice":

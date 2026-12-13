@@ -7,6 +7,13 @@ Versienummers volgen [SemVer](https://semver.org/lang/nl/): `MAJOR.MINOR.PATCH`.
 
 Elke versie is een GitHub-release; HACS laat je daaruit kiezen.
 
+## 0.5.0 – 13 december 2026
+
+- Kaart: nieuw onderdeel **Ontwikkeling** (`chart`), zoals in de Frank-app: boven en onder verwachting, en een staafgrafiek met knoppen **Deze maand** (per dag) en **Dit jaar** (per maand van je contractjaar). Tik op een staaf voor verwacht, werkelijk en verschil.
+- Contractjaar: de maandverschillen komen nu van Frank zelf (`monthInsights`), ook voor eerdere maanden. Zelf invullen is alleen nog nodig als Frank voor een maand niets heeft; Frank's cijfers gaan altijd voor.
+- Kaart: de lijst met maandbalken bij "Dit contractjaar" is vervangen door de grafiek.
+- Diagnose: Frank's maandcijfers, je eigen ingevulde maanden ernaast, en een eenmalige proef of Frank ook cijfers per dag geeft.
+
 ## 0.4.0 – 13 december 2026
 
 Frank is nu de bron; de P1-meter alleen nog voor een schatting van vandaag.

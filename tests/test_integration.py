@@ -65,6 +65,9 @@ DAY_USAGE = {
     "gas": {"usageTotal": 3.0, "costsTotal": 4.5, "items": []},
 }
 usage_days: list[str] = []
+# Frank's maandcijfers (monthInsights); leeg = Frank heeft geen meterstanden.
+INSIGHTS: dict[str, dict] = {}
+insight_calls: list[str] = []
 
 
 @pytest.fixture
@@ -72,6 +75,7 @@ def frank_api(aioclient_mock: AiohttpClientMocker, prices_response: dict) -> lis
     """Beantwoord elke GraphQL-query zoals Frank dat zou doen."""
     calls: list[dict[str, Any]] = []
     usage_days.clear()
+    insight_calls.clear()
 
     async def handler(method, url, data):
         calls.append(data)
@@ -90,6 +94,13 @@ def frank_api(aioclient_mock: AiohttpClientMocker, prices_response: dict) -> lis
             )
         elif "monthSummary" in q:
             body = {"data": ACCOUNT}
+        elif "monthInsights" in q:
+            period = data["variables"]["date"]
+            insight_calls.append(period)
+            if period in INSIGHTS:
+                body = {"data": {"monthInsights": INSIGHTS[period]}}
+            else:
+                body = {"data": {"monthInsights": None}, "errors": [{"message": "user-error:missing-meter-readings"}]}
         elif "query Usage" in q:
             usage_days.append(data["variables"]["date"])
             body = {"data": {"periodUsageAndCosts": DAY_USAGE}}
@@ -381,3 +392,59 @@ async def test_old_p1_sensors_are_removed(hass: HomeAssistant, frank_api) -> Non
     assert "month_net" not in live and "yesterday_import_kwh" not in live
     assert "today_net" in live
     assert _state(hass, "today_net").attributes["estimate"] is True
+
+
+@pytest.mark.freeze_time(NOW)
+async def test_year_from_frank_month_insights(hass: HomeAssistant, frank_api, monkeypatch) -> None:
+    """Eerdere maanden komen van Frank (monthInsights) en gaan voor wat je zelf invulde."""
+    monkeypatch.setitem(
+        INSIGHTS,
+        "2026-11",
+        {
+            "expectedCosts": 500.0,
+            "expectedCostsUntilLastMeterReading": 500.0,
+            "actualCostsUntilLastMeterReading": 489.82,
+            "lastMeterReadingDate": "2026-11-30",
+        },
+    )
+    monkeypatch.setitem(
+        INSIGHTS,
+        "2026-12",
+        {
+            "expectedCosts": 636.45,
+            "expectedCostsUntilLastMeterReading": 239.71,
+            "actualCostsUntilLastMeterReading": 166.74,
+            "lastMeterReadingDate": "2026-12-11",
+        },
+    )
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "login"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"email": "jij@voorbeeld.nl", "password": "goed"})
+    await hass.config_entries.flow.async_configure(result["flow_id"], {"feed_in_mode": "auto", "feed_in_markup": 0.0})
+    await hass.async_block_till_done()
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    # Handmatig ingevuld november wordt genegeerd: Frank weet het zelf.
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "manual_months": {"2026-11": 496.34}})
+    await hass.async_block_till_done()
+
+    total = _state(hass, "year_total")
+    months = {m["month"]: m for m in total.attributes["months"]}
+    assert months["2026-11"]["difference"] == pytest.approx(-10.18)
+    assert months["2026-11"]["source"] == "frank"
+    assert months["2026-11"]["expected"] == 500.0
+    assert months["2026-12"]["difference"] == pytest.approx(-72.97)
+    assert float(total.state) == pytest.approx(-10.18 - 72.97)
+    # Maart t/m oktober: Frank heeft geen meterstanden.
+    assert total.attributes["missing_months"] == [f"2026-{m:02d}" for m in range(3, 11)]
+    # Afgesloten maanden worden niet opnieuw opgevraagd, de lopende maand wel.
+    before = list(insight_calls)
+    await entry.runtime_data.account.async_refresh()
+    new = insight_calls[len(before) :]
+    assert "2026-11" not in new and "2026-12" in new
+    # Eenmalige proef met een dag in plaats van een maand, voor de diagnose.
+    assert entry.runtime_data.account.day_probe["asked"] == "2026-12-11"
+    assert "2026-12-11" in insight_calls
+    # Verschil per dag deze maand voor de grafiek (nog geen dagen gezien = leeg).
+    days = _state(hass, "month_difference").attributes["days"]
+    assert [d["date"] for d in days][:2] == ["2026-12-01", "2026-12-02"] and len(days) == 11

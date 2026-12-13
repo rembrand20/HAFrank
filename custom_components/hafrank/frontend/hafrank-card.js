@@ -11,6 +11,7 @@ const PARTS = [
   ['month', 'Deze maand bij Frank (verwacht, werkelijk, verschil)'],
   ['day', 'Dag bij Frank (verwacht, werkelijk, verschil)'],
   ['split', 'Verdeling stroom, gas en teruglevering (maand en dag)'],
+  ['chart', 'Ontwikkeling: verschil per dag en per maand (grafiek)'],
   ['year', 'Contractjaar en jaarafrekening'],
   ['prices', 'Stroomprijs per kwartier (grafiek en goedkoopste uren)'],
   ['live', 'Vandaag: schatting van je P1-meter'],
@@ -18,7 +19,7 @@ const PARTS = [
 // Oude namen blijven werken.
 const ALIASES = { account: ['month', 'day', 'split'] };
 const CSS = `
-:host{--cheap:#43a047;--mid:var(--disabled-text-color,#9e9e9e);--dear:#ef6c00;--pri:var(--primary-color,#03a9f4)}
+:host{--up:#e57373;--cheap:#43a047;--mid:var(--disabled-text-color,#9e9e9e);--dear:#ef6c00;--pri:var(--primary-color,#03a9f4)}
 ha-card{padding:16px}
 h2{margin:0;font-size:16px;font-weight:500;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 h2 small,.sub{font-weight:400;color:var(--secondary-text-color);font-size:13px}
@@ -28,6 +29,11 @@ section+section,[data-part]+[data-part]{border-top:1px solid var(--divider-color
 .tiles span{font-size:13px;color:var(--secondary-text-color)}
 .tiles b{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tiles small{font-size:11px}
+.devchart{width:100%;height:auto;margin-top:8px;overflow:visible}
+.devchart text{font-size:9px;fill:var(--secondary-text-color)}
+.kv.dev{font-size:15px}.arrow{font-weight:700;margin-right:6px}
+.kv.pick{background:var(--secondary-background-color);border-radius:8px;padding:8px 10px}
+.tabs.seg{display:grid;grid-template-columns:1fr 1fr;margin-top:12px}
 .badge.est{background:var(--mid);font-size:11px;padding:1px 8px}
 .tiles .diff.back{background:var(--cheap);color:#fff}.tiles .diff.extra{background:var(--dear);color:#fff}
 .tiles .diff.back span,.tiles .diff.extra span{color:inherit;opacity:.85}
@@ -70,7 +76,7 @@ class HAFrankCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: 'open' });
-    this.st = { day: 'today', mode: 'all' };
+    this.st = { day: 'today', mode: 'all', dev: 'month', sel: null };
     this._sig = '';
   }
 
@@ -137,9 +143,16 @@ class HAFrankCard extends HTMLElement {
       this._card = this.shadowRoot.querySelector('ha-card');
       this._parts = {};
       this._card.addEventListener('click', (ev) => {
+        const bar = ev.target.closest && ev.target.closest('[data-sel]');
+        if (bar) {
+          this.st.sel = this.st.sel === bar.dataset.sel ? null : bar.dataset.sel;
+          this.render();
+          return;
+        }
         const b = ev.target.closest && ev.target.closest('button[data-k]');
         if (!b) return;
         this.st[b.dataset.k] = b.dataset.v;
+        if (b.dataset.k === 'dev') this.st.sel = null;
         this.render();
       });
     }
@@ -151,6 +164,7 @@ class HAFrankCard extends HTMLElement {
       if (this.e.account_month_difference) {
         if (this.show('month')) parts.push(['month', this.monthHtml()]);
         if (this.show('day') || this.show('split')) parts.push(['day', this.dayHtml()]);
+        if (this.show('chart')) parts.push(['chart', this.devHtml()]);
         const year = this.yearHtml();
         if (year) parts.push(['year', year]);
       }
@@ -354,6 +368,85 @@ class HAFrankCard extends HTMLElement {
     return lines.length ? `<div class="note">${lines.join(' ')}</div>` : '';
   }
 
+  // 'Ontwikkeling' zoals in de Frank-app: verschil (werkelijk − verwacht) per dag of per maand.
+  devHtml() {
+    const md = this.e.account_month_difference;
+    const yt = this.e.account_year_total;
+    const mode = this.st.dev === 'year' && yt ? 'year' : 'month';
+    let bars = [];
+    let ticks = [];
+    let note = '';
+    if (mode === 'month') {
+      const days = md?.attributes.days || [];
+      const ref = days.length ? new Date(days[0].date) : new Date();
+      const n = new Date(ref.getFullYear(), ref.getMonth() + 1, 0).getDate();
+      const byDate = Object.fromEntries(days.map((d) => [d.date, d]));
+      for (let i = 1; i <= n; i++) {
+        const iso = `${ref.getFullYear()}-${String(ref.getMonth() + 1).padStart(2, '0')}-${String(i).padStart(2, '0')}`;
+        const d = byDate[iso] || {};
+        bars.push({ key: iso, v: d.difference ?? null, exp: d.expected, act: d.actual, label: new Date(iso).toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'long' }) });
+      }
+      ticks = [7, 14, 21, 28].map((i) => [i - 1, String(i)]);
+      if (days.length && days.some((d) => d.difference == null)) {
+        note = 'Lege dagen: Frank geeft geen verwachting per dag. HAFrank onthoudt die vanaf de dag van installatie; vanaf volgende maand is de hele maand gevuld.';
+      }
+    } else {
+      const a = yt.attributes;
+      const byKey = Object.fromEntries((a.months || []).map((m) => [m.month, m]));
+      const start = new Date(a.start);
+      for (let i = 0; i < 12; i++) {
+        const dt = new Date(start.getFullYear(), start.getMonth() + i, 1);
+        const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+        const m = byKey[key] || {};
+        bars.push({ key, v: m.difference ?? null, exp: m.expected, act: m.actual, current: m.current, label: dt.toLocaleDateString('nl-NL', { month: 'long', year: 'numeric' }) + (m.current ? ' (loopt nog)' : '') });
+        ticks.push([i, dt.toLocaleDateString('nl-NL', { month: 'narrow' }).toUpperCase()]);
+      }
+    }
+    const up = bars.reduce((t, b) => t + (b.v > 0 ? b.v : 0), 0);
+    const down = bars.reduce((t, b) => t + (b.v < 0 ? -b.v : 0), 0);
+    const mx = Math.max(5, Math.ceil(Math.max(...bars.map((b) => Math.abs(b.v || 0))) / 5) * 5);
+    const W = 320, H = 150, top = 8, bottom = 128, mid = (top + bottom) / 2, lw = 28;
+    const cw = (W - lw) / bars.length;
+    const y = (v) => mid - (v / mx) * (mid - top);
+    const rects = bars
+      .map((b, i) => {
+        const x = i * cw + cw * 0.18;
+        const w = Math.max(2, cw * 0.64);
+        const hit = `<rect data-sel="${b.key}" x="${i * cw}" y="${top}" width="${cw}" height="${bottom - top}" fill="transparent" style="cursor:pointer"></rect>`;
+        if (b.v == null) return hit;
+        const h = Math.max(1.5, Math.abs(y(b.v) - mid));
+        const color = b.v > 0 ? 'var(--up)' : 'var(--cheap)';
+        const sel = this.st.sel === b.key;
+        return `<rect x="${x}" y="${b.v > 0 ? mid - h : mid}" width="${w}" height="${h}" rx="${Math.min(3, w / 3)}" fill="${color}" opacity="${b.current ? 0.55 : 1}" ${sel ? 'stroke="var(--primary-text-color)" stroke-width="1.5"' : ''}></rect>${hit}`;
+      })
+      .join('');
+    const grid = [mx, 0, -mx]
+      .map((v) => `<line x1="0" x2="${W - lw}" y1="${y(v)}" y2="${y(v)}" stroke="var(--divider-color)" stroke-width="1"></line><text x="${W - 2}" y="${y(v) + 4}" text-anchor="end">${v}</text>`)
+      .join('');
+    const xt = ticks.map(([i, t]) => `<text x="${i * cw + cw / 2}" y="${H - 6}" text-anchor="middle">${t}</text>`).join('');
+    const picked = bars.find((b) => b.key === this.st.sel);
+    const info = picked
+      ? `<div class="kv pick"><span><b>${picked.label}</b></span><span></span>
+          <span>Verwacht</span><span>${eur(picked.exp)}</span>
+          <span>Werkelijk</span><span>${eur(picked.act)}</span>
+          <span>Verschil</span><span>${picked.v == null ? 'niet bekend' : signed(picked.v)}</span></div>`
+      : `<div class="note">Tik op een staaf voor verwacht, werkelijk en verschil.</div>`;
+    return `<section>
+      <h2>Ontwikkeling ${mode === 'month' ? 'deze maand' : 'dit contractjaar'}<small>volgens Frank</small></h2>
+      <div class="kv dev">
+        <span><span class="arrow" style="color:var(--up)">↑</span> Boven verwachting</span><span>${eur(up)}</span>
+        <span><span class="arrow" style="color:var(--cheap)">↓</span> Onder verwachting</span><span>${eur(down)}</span>
+      </div>
+      <svg class="devchart" viewBox="0 0 ${W} ${H}">${grid}${rects}${xt}</svg>
+      ${info}
+      ${note ? `<div class="note">${note}</div>` : ''}
+      <div class="tabs seg">
+        <button data-k="dev" data-v="month" aria-pressed="${mode === 'month'}">Deze maand</button>
+        <button data-k="dev" data-v="year" aria-pressed="${mode === 'year'}" ${yt ? '' : 'disabled'}>Dit jaar</button>
+      </div>
+    </section>`;
+  }
+
   yearHtml() {
     if (!this.show('year')) return '';
     const s = this.e.account_year_total;
@@ -364,17 +457,7 @@ class HAFrankCard extends HTMLElement {
     }
     const d = (iso) => new Date(iso).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' });
     const endIncl = new Date(new Date(a.end).getTime() - 864e5);
-    const months = a.months || [];
-    const mx = Math.max(1, ...months.map((m) => Math.abs(m.difference || 0)));
     const label = (k) => new Date(k + '-01').toLocaleDateString('nl-NL', { month: 'short', year: '2-digit' });
-    const rows = months
-      .map((m) => {
-        const v = m.difference;
-        const color = v == null ? 'transparent' : v <= 0 ? 'var(--cheap)' : 'var(--dear)';
-        const tag = m.current ? 'loopt nog' : m.settled ? 'verrekend' : 'nog te verrekenen';
-        return `<div class="row"><span>${label(m.month)}<br><small>${v == null ? 'niet ingevuld' : tag}</small></span><div class="bar"><span style="width:${v == null ? 0 : (Math.abs(v) / mx) * 100}%;background:${color};opacity:${m.settled ? 0.55 : 1}"></span></div><em>${v == null ? '–' : signed(v)}</em></div>`;
-      })
-      .join('');
     const tot = this.val('account_year_total');
     const back = tot <= 0;
     const fc = this.val('account_year_forecast');
@@ -387,14 +470,13 @@ class HAFrankCard extends HTMLElement {
         ${fc != null ? `<span>Incl. prognose deze maand</span><span>${signed(fc)}</span>` : ''}
         <span>Jaarafrekening</span><span>na ${d(endIncl)}</span>
       </div>
-      <div style="margin-top:10px">${rows}</div>
-      ${a.missing_months && a.missing_months.length ? `<div class="note">${a.missing_months.length} maand(en) niet ingevuld. Neem ze over uit de Frank-app via de integratie → Configureren → Contractjaar.</div>` : ''}
+      ${a.missing_months && a.missing_months.length ? `<div class="note">Van ${a.missing_months.length} maand(en) heeft Frank geen cijfers (${a.missing_months.map(label).join(', ')}). Staan ze wel in de app, vul ze dan in via de integratie → Configureren → Contractjaar.</div>` : ''}
       <div class="note">Negatief = terugkrijgen. Frank verrekent elk maandverschil twee maanden later. De jaarafrekening kan nog afwijken, bijvoorbeeld door saldering van je zonnepanelen.</div>
     </section>`;
   }
 
   observe() {
-    const svg = this.shadowRoot.querySelector('svg');
+    const svg = this.shadowRoot.querySelector('.chart svg');
     if (this._ro) this._ro.disconnect();
     if (svg) {
       this._ro = this._ro || new ResizeObserver(() => {
@@ -406,7 +488,7 @@ class HAFrankCard extends HTMLElement {
   }
 
   draw() {
-    const svg = this.shadowRoot.querySelector('svg');
+    const svg = this.shadowRoot.querySelector('.chart svg');
     const price = this.e && this.e.electricity_price;
     if (!svg || !price) return;
     const list = this.st.day === 'today' ? price.attributes.prices_today || [] : price.attributes.prices_tomorrow || [];

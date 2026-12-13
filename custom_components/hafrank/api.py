@@ -81,6 +81,19 @@ query Usage($site: String!, $date: String!) {
 """
 
 
+Q_MONTH_INSIGHTS = """
+query MonthInsights($site: String!, $date: String!) {
+  monthInsights(date: $date, siteReference: $site) {
+    expectedCosts
+    expectedCostsUntilLastMeterReading
+    actualCostsUntilLastMeterReading
+    lastMeterReadingDate
+    meterReadingDayCompleteness
+  }
+}
+"""
+
+
 class FrankError(Exception):
     """Algemene fout bij de Frank-API."""
 
@@ -176,6 +189,14 @@ class FrankApi:
             raise FrankError("; ".join(str(e.get("message")) for e in errors))
         return body.get("data") or {}
 
+    async def probe_month_insights(self, site: str, period: str) -> dict[str, Any]:
+        """Proef: geeft Frank ook cijfers als je een dag vraagt i.p.v. een maand?
+        Alleen voor de diagnose; geeft het ruwe antwoord (of de fout) terug."""
+        try:
+            return {"data": await self._query(Q_MONTH_INSIGHTS, {"site": site, "date": period}, auth=True)}
+        except FrankError as err:
+            return {"error": str(err)}
+
     async def prices(self, day: date) -> DayPrices | None:
         """Prijzen van een dag, of None als Frank ze nog niet heeft."""
         try:
@@ -216,6 +237,19 @@ class FrankApi:
     async def account(self, site: str, day: date) -> dict[str, Any]:
         """Voorschot, maandoverzicht, verbruik van `day` en facturen."""
         return await self._query(Q_ACCOUNT, {"site": site, "date": day.isoformat()}, auth=True)
+
+    async def month_insights(self, site: str, period: str) -> dict[str, Any] | None:
+        """Verwacht en werkelijk van één maand ('2026-11'), ook voor eerdere maanden.
+        None als Frank (nog) geen meterstanden voor die maand heeft."""
+        try:
+            data = await self._query(Q_MONTH_INSIGHTS, {"site": site, "date": period}, auth=True)
+        except FrankAuthError:
+            raise
+        except FrankError as err:
+            if "reading" in str(err).lower() or "meter" in str(err).lower():
+                return None
+            raise
+        return data.get("monthInsights")
 
     async def usage(self, site: str, day: date) -> dict[str, Any]:
         """Verbruik en kosten van één dag (stroom, teruglevering, gas)."""

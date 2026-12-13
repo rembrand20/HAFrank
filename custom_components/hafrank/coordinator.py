@@ -16,7 +16,16 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import DayPrices, FrankApi, FrankAuthError, FrankError
-from .calc import add_energy_tax, contract_year, feed_in_mode_for, month_forecast, month_key, year_summary
+from .calc import (
+    add_energy_tax,
+    add_months,
+    contract_year,
+    feed_in_mode_for,
+    month_forecast,
+    month_key,
+    months_between,
+    year_summary,
+)
 from .const import (
     CONF_AUTH_TOKEN,
     CONF_CONTRACT_START,
@@ -87,6 +96,10 @@ class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Verbruik per dag van Frank, voor 'deze maand'. Afgeronde dagen vragen we niet opnieuw op.
         self._usage_store: Store[dict[str, Any]] = Store(hass, 1, f"hafrank.{entry.entry_id}.usage")
         self.usage: dict[str, dict[str, Any]] = {}
+        # Frank's eigen maandcijfers (monthInsights), ook voor eerdere maanden.
+        self._insights_store: Store[dict[str, Any]] = Store(hass, 1, f"hafrank.{entry.entry_id}.insights")
+        self.insights: dict[str, dict[str, Any]] = {}
+        self.day_probe: dict[str, Any] | None = None
         self.last_raw: dict[str, Any] | None = None
         self.prices = prices
 
@@ -94,6 +107,7 @@ class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.history = (await self._store.async_load() or {}).get("months", {})
         self.days = (await self._day_store.async_load() or {}).get("days", {})
         self.usage = (await self._usage_store.async_load() or {}).get("days", {})
+        self.insights = (await self._insights_store.async_load() or {}).get("months", {})
 
     async def _fetch(self) -> dict[str, Any]:
         yesterday = dt_util.now().date() - timedelta(days=1)
@@ -124,8 +138,48 @@ class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         data.update(day_summary(self.days, _date(data.get("last_meter_reading"))))
         await self._month_usage(raw, data)
         data["contract_start_api"] = _site_start(raw, self.entry.data[CONF_SITE_REFERENCE])
+        reading = _date(data.get("last_meter_reading"))
+        data["month_days_series"] = day_series(self.days, reading)
+        await self._month_insights(data)
         data["year"] = self.year(data)
         return data
+
+    def contract_period(self, data: dict[str, Any]) -> tuple[date, date] | None:
+        start = _date(self.entry.options.get(CONF_CONTRACT_START)) or _date(data.get("contract_start_api"))
+        return contract_year(start, dt_util.now().date()) if start else None
+
+    async def _month_insights(self, data: dict[str, Any]) -> None:
+        """Haal Frank's maandcijfers op voor elke maand van het contractjaar t/m nu.
+        Afgesloten maanden worden bewaard; de lopende maand elke keer opnieuw."""
+        period = self.contract_period(data)
+        if period is None:
+            return
+        begin, end = period
+        site = self.entry.data[CONF_SITE_REFERENCE]
+        current = month_key(_date(data.get("last_meter_reading")) or dt_util.now().date())
+        changed = False
+        for key in months_between(begin, end):
+            if key > current:
+                break
+            if self.insights.get(key, {}).get("final"):
+                continue
+            try:
+                raw = await self.api.month_insights(site, key)
+            except FrankAuthError:
+                raise
+            except FrankError as err:
+                _LOGGER.debug("Maandcijfers %s ophalen mislukt: %s", key, err)
+                continue
+            rec = parse_insight(raw, key, current)
+            if rec and self.insights.get(key) != rec:
+                self.insights[key] = rec
+                changed = True
+        if changed:
+            self._insights_store.async_delay_save(lambda: {"months": self.insights}, 10)
+        if self.day_probe is None:
+            # Eenmalig per start: weet Frank ook iets per dag? Alleen voor de diagnose.
+            day = (_date(data.get("last_meter_reading")) or dt_util.now().date()).isoformat()
+            self.day_probe = {"asked": day, **(await self.api.probe_month_insights(site, day))}
 
     async def _month_usage(self, raw: dict[str, Any], data: dict[str, Any]) -> None:
         """Verbruik deze maand t/m de laatste meterstand, opgeteld uit Frank's dagcijfers."""
@@ -185,7 +239,7 @@ class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         reading = _date(data.get("last_meter_reading"))
         current = month_key(reading or today)
         manual = {k: float(v) for k, v in (opts.get(CONF_MANUAL_MONTHS) or {}).items() if v is not None}
-        summary = year_summary(begin, end, current, self.history, manual, data.get("month_forecast"), data.get("termijnen"))
+        summary = year_summary(begin, end, current, self.history, manual, data.get("month_forecast"), data.get("termijnen"), self.insights)
         summary["start_source"] = "handmatig" if _date(opts.get(CONF_CONTRACT_START)) else "frank"
         return summary
 
@@ -233,6 +287,42 @@ def remember_month(history: dict[str, dict[str, Any]], data: dict[str, Any]) -> 
 
 
 DAYS_KEPT = 70
+
+
+def parse_insight(raw: dict[str, Any] | None, key: str, current: str) -> dict[str, Any] | None:
+    """Verwacht/werkelijk/verschil van één maand uit monthInsights."""
+    if not raw:
+        return None
+    actual = _num(raw.get("actualCostsUntilLastMeterReading"))
+    expected = _num(raw.get("expectedCostsUntilLastMeterReading"))
+    if actual is None or expected is None:
+        return None
+    until = _date(raw.get("lastMeterReadingDate"))
+    month_end = add_months(key, 1)  # eerste dag van de volgende maand, als 'YYYY-MM'
+    complete = until is not None and (until + timedelta(days=1)).strftime("%Y-%m") >= month_end
+    return {
+        "expected": round(expected, 2),
+        "actual": round(actual, 2),
+        "difference": round(actual - expected, 2),
+        "expected_month": _num(raw.get("expectedCosts")),
+        "until": until.isoformat() if until else None,
+        # Afgesloten: een eerdere maand waarvan Frank alle dagen heeft.
+        "final": key < current and complete,
+    }
+
+
+def day_series(days: dict[str, dict[str, Any]], reading: date | None) -> list[dict[str, Any]]:
+    """Verschil per dag van de maand van de laatste meterstand, t/m die meterstand.
+    Dagen die HAFrank niet zag (voor de installatie) hebben geen waarde."""
+    if reading is None:
+        return []
+    out = []
+    day = reading.replace(day=1)
+    while day <= reading:
+        d = day_summary(days, day)
+        out.append({"date": day.isoformat(), "expected": d["day_expected"], "actual": d["day_actual"], "difference": d["day_difference"]})
+        day += timedelta(days=1)
+    return out
 
 
 def day_usage(usage: dict[str, Any]) -> dict[str, Any] | None:

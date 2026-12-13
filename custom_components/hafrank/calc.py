@@ -163,6 +163,7 @@ def year_summary(
     manual: dict[str, float],
     forecast: float | None,
     termijnen: dict[str, float] | None = None,
+    insights: dict[str, dict] | None = None,
 ) -> dict:
     """Som van de maandverschillen in het contractjaar.
 
@@ -170,6 +171,7 @@ def year_summary(
     Negatief = terugkrijgen (zelfde teken als de Frank-app).
     """
     termijnen = termijnen or {}
+    insights = insights or {}
     months = []
     total = settled = pending = 0.0
     missing = []
@@ -177,7 +179,11 @@ def year_summary(
         if key > current_month:
             break
         rec = stored.get(key) or {}
-        if rec.get("final") and rec.get("difference") is not None:
+        ins = insights.get(key) or {}
+        if ins.get("difference") is not None:
+            # Frank's eigen maandcijfers (monthInsights) gaan altijd voor.
+            value, source = ins["difference"], "frank"
+        elif rec.get("final") and rec.get("difference") is not None:
             value, source = rec["difference"], "frank"
         elif key in manual:
             value, source = manual[key], "handmatig"
@@ -201,6 +207,8 @@ def year_summary(
                 "settled": is_settled,
                 "current": key == current_month,
                 "termijn": termijnen.get(key),
+                "expected": ins.get("expected", rec.get("expected")),
+                "actual": ins.get("actual", rec.get("actual")),
             }
         )
     with_forecast = None

@@ -25,6 +25,12 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HAFrank
         out["month_history"] = data.account.history
         out["day_history"] = data.account.days
         out["usage_per_day"] = data.account.usage
+        out["month_insights"] = data.account.insights
+        out["day_probe"] = data.account.day_probe
+        manual = entry.options.get("manual_months") or {}
+        out["manual_vs_frank"] = {
+            k: {"handmatig": v, "frank": (data.account.insights.get(k) or {}).get("difference")} for k, v in manual.items()
+        }
     if data.live:
         out["live"] = {
             "day": data.live.day,
