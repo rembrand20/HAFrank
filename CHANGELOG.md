@@ -7,6 +7,11 @@ Versienummers volgen [SemVer](https://semver.org/lang/nl/): `MAJOR.MINOR.PATCH`.
 
 Elke versie is een GitHub-release; HACS laat je daaruit kiezen.
 
+## 0.3.1 – 13 december 2026
+
+- Kaart: het live-blok heet nu "Energiekosten vandaag / deze maand" en toont het bedrag als kosten, zonder "Je staat in de min". Bijbetalen of terugkrijgen zie je bij "Deze maand bij Frank".
+- Kaart: melding als je gas bij Frank hebt, maar geen gasmeter hebt gekozen voor de live telling.
+
 ## 0.3.0 – 13 december 2026
 
 - Kaart: elk onderdeel apart aan of uit te zetten: `month`, `day`, `split`, `year`, `prices`, `live`.

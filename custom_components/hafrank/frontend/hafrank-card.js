@@ -226,10 +226,12 @@ class HAFrankCard extends HTMLElement {
       .join('');
   }
 
+  // Live: wat je verbruik kost (min teruglevering). Dat is geen bijbetalen of terugkrijgen;
+  // dat zie je bij 'Deze maand bij Frank' (werkelijk tegenover verwacht).
   saldoHtml(net) {
     if (net == null) return '';
-    const plus = net >= 0;
-    return `<div class="saldo"><span class="big">${plus ? '+' : '−'} ${eur(Math.abs(net))}</span><span class="badge" style="background:${plus ? 'var(--cheap)' : 'var(--dear)'}">${plus ? 'Je staat in de plus' : 'Je staat in de min'}</span></div>`;
+    const earn = net > 0;
+    return `<div class="saldo"><span class="big">${eur(Math.abs(net))}</span><span class="badge" style="background:${earn ? 'var(--cheap)' : 'var(--mid)'}">${earn ? 'opbrengst' : 'kosten'}</span></div>`;
   }
 
   liveHtml() {
@@ -237,7 +239,7 @@ class HAFrankCard extends HTMLElement {
     const g = (k) => this.val(`live_${p}_${k}`);
     const upd = this.e[`live_${p}_net`]?.attributes.updated;
     return `<section>
-      <h2>Saldo ${p === 'today' ? 'vandaag' : 'deze maand'}<small>live van je P1-meter</small></h2>
+      <h2>Energiekosten ${p === 'today' ? 'vandaag' : 'deze maand'}<small>live van je P1-meter</small></h2>
       <div class="tabs">
         <button data-k="period" data-v="today" aria-pressed="${p === 'today'}">Vandaag</button>
         <button data-k="period" data-v="month" aria-pressed="${p === 'month'}">Deze maand</button>
@@ -248,7 +250,8 @@ class HAFrankCard extends HTMLElement {
         ['Teruglevering', g('export_kwh'), 'kWh', g('export_revenue'), '+', 'var(--cheap)'],
         ['Gas', g('gas_m3'), 'm³', g('gas_cost'), '−', 'var(--mid)'],
       ])}
-      <div class="note">Tellerstand × kwartierprijs. ${upd ? 'Bijgewerkt ' + hm(upd) + '.' : ''} Vaste kosten en de vermindering energiebelasting zitten hier niet in.</div>
+      <div class="note">Verbruik × kwartierprijs (inclusief btw en energiebelasting), min teruglevering. ${upd ? 'Bijgewerkt ' + hm(upd) + '.' : ''} Vaste kosten en de vermindering energiebelasting zitten hier niet in. Of je bijbetaalt of terugkrijgt, zie je bij 'Deze maand bij Frank'.</div>
+      ${!this.e[`live_${p}_gas_m3`] && this.e.account_yesterday_gas_m3 ? `<div class="note"><b>Gas ontbreekt:</b> kies je gasmeter via Instellingen → Apparaten en diensten → HAFrank → Configureren → Meters.</div>` : ''}
     </section>`;
   }
 
