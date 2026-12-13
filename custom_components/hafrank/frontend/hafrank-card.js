@@ -72,7 +72,11 @@ class HAFrankCard extends HTMLElement {
       if (role && !ents[role]) ents[role] = s;
     }
     this.e = ents;
-    const sig = Object.values(ents).map((s) => s.entity_id + s.last_updated).join('|');
+    // Live-sensoren: alleen bij een nieuwe waarde. Overige: ook bij nieuwe attributen
+    // (bijvoorbeeld de prijzen van morgen die rond 13:00 binnenkomen).
+    const sig = Object.entries(ents)
+      .map(([role, s]) => s.entity_id + s.state + (role.startsWith('live_') ? '' : s.last_updated))
+      .join('|');
     if (sig !== this._sig) {
       this._sig = sig;
       this.render();
@@ -92,21 +96,46 @@ class HAFrankCard extends HTMLElement {
   }
 
   render() {
-    const price = this.e.electricity_price;
-    const hasLive = !!this.e.live_today_net;
-    const hasAcc = !!this.e.account_month_difference;
-    let html = `<style>${CSS}</style><ha-card>`;
-    if (!price) {
-      html += `<h2>${esc(this.config.title || 'Frank Energie')}</h2><p class="note">Geen HAFrank-sensoren gevonden. Is de integratie ingesteld?</p></ha-card>`;
-      this.shadowRoot.innerHTML = html;
-      return;
+    // De kaart wordt één keer opgebouwd; daarna worden alleen de delen vervangen
+    // die echt veranderd zijn. Zo knippert of verspringt het dashboard niet.
+    if (!this._card) {
+      this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card></ha-card>`;
+      this._card = this.shadowRoot.querySelector('ha-card');
+      this._parts = {};
+      this._card.addEventListener('click', (ev) => {
+        const b = ev.target.closest && ev.target.closest('button[data-k]');
+        if (!b) return;
+        this.st[b.dataset.k] = b.dataset.v;
+        this.render();
+      });
     }
-    if (this.show('prices')) html += this.pricesHtml(price);
-    if (hasLive && this.show('live')) html += this.liveHtml();
-    if (hasAcc && this.show('account')) html += this.accountHtml();
-    html += '</ha-card>';
-    this.shadowRoot.innerHTML = html;
-    this.bind();
+    const price = this.e.electricity_price;
+    const parts = [];
+    if (!price) {
+      parts.push(['empty', `<h2>${esc(this.config.title || 'Frank Energie')}</h2><p class="note">Geen HAFrank-sensoren gevonden. Is de integratie ingesteld?</p>`]);
+    } else {
+      if (this.show('prices')) parts.push(['prices', this.pricesHtml(price)]);
+      if (this.e.live_today_net && this.show('live')) parts.push(['live', this.liveHtml()]);
+      if (this.e.account_month_difference && this.show('account')) parts.push(['account', this.accountHtml()]);
+    }
+    const keys = parts.map(([k]) => k).join(',');
+    if (keys !== this._keys) {
+      // Andere indeling (bijv. eerste keer): containers opnieuw aanmaken.
+      this._keys = keys;
+      this._card.innerHTML = parts.map(([k]) => `<div data-part="${k}"></div>`).join('');
+      this._parts = {};
+    }
+    let pricesChanged = false;
+    for (const [k, html] of parts) {
+      if (this._parts[k] === html) continue;
+      this._parts[k] = html;
+      this._card.querySelector(`[data-part="${k}"]`).innerHTML = html;
+      if (k === 'prices') pricesChanged = true;
+    }
+    if (pricesChanged) {
+      this.observe();
+      this._chartSig = null;
+    }
     this.draw();
   }
 
@@ -273,17 +302,14 @@ class HAFrankCard extends HTMLElement {
     </section>`;
   }
 
-  bind() {
-    this.shadowRoot.querySelectorAll('button[data-k]').forEach((b) =>
-      b.addEventListener('click', () => {
-        this.st[b.dataset.k] = b.dataset.v;
-        this.render();
-      })
-    );
+  observe() {
     const svg = this.shadowRoot.querySelector('svg');
     if (this._ro) this._ro.disconnect();
     if (svg) {
-      this._ro = this._ro || new ResizeObserver(() => this.draw());
+      this._ro = this._ro || new ResizeObserver(() => {
+        this._chartSig = null;
+        this.draw();
+      });
       this._ro.observe(svg);
     }
   }
@@ -298,6 +324,9 @@ class HAFrankCard extends HTMLElement {
     empty.hidden = !!list.length;
     if (!list.length) return;
     const W = svg.clientWidth || 300, H = 200, L = 40, B = 20, T = 6;
+    const sig = [this.st.day, this.st.mode, W, list.length, list[0] && list[0][0], list.map((p) => p[1]).join(), Math.floor(Date.now() / 9e5)].join('|');
+    if (sig === this._chartSig) return;
+    this._chartSig = sig;
     const idx = this.st.mode === 'all' ? 1 : 2;
     const d = list.map((p) => p[idx]);
     const all = list.map((p) => p[1]);
@@ -341,6 +370,14 @@ class HAFrankCard extends HTMLElement {
       tip.textContent = `${hm(list[i][0])}  ${eur(d[i], 3)}${idx === 1 ? ' all-in' : ' kaal'}`;
     };
     svg.onpointerleave = () => (tip.style.display = 'none');
+  }
+
+  connectedCallback() {
+    if (this._card) {
+      this.observe();
+      this._chartSig = null;
+      this.draw();
+    }
   }
 
   disconnectedCallback() {
