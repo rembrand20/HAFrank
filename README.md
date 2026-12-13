@@ -30,13 +30,24 @@ De kaart wordt door de integratie zelf meegeleverd, je hoeft geen resource toe t
 type: custom:hafrank-card
 ```
 
-Optioneel:
+Optioneel kies je per onderdeel wat je ziet. Dat kan met vinkjes in de kaarteditor (dashboard bewerken → kaart → **Wat wil je zien?**) of in YAML:
 
 ```yaml
 type: custom:hafrank-card
 title: Stroom
-show: [account, year, prices, live]   # kies welke delen je wilt zien (volgorde op de kaart ligt vast: Frank, prijzen, live)
+show: [month, day, split, year, prices, live]
 ```
+
+| Onderdeel | Wat je ziet |
+|---|---|
+| `month` | Deze maand bij Frank: verwacht, werkelijk, verschil, prognose en facturen |
+| `day` | Dag bij Frank: verwacht, werkelijk, verschil (zoals in de app) |
+| `split` | Verdeling stroom, gas en teruglevering van die dag |
+| `year` | Contractjaar en jaarafrekening |
+| `prices` | Stroomprijs per kwartier, grafiek en goedkoopste uren |
+| `live` | Live saldo vandaag / deze maand van je P1-meter |
+
+Laat je `show` weg (of vink je niets aan), dan zie je alles. De volgorde op de kaart staat vast. Wil je een andere volgorde, zet dan meerdere HAFrank-kaarten onder elkaar, elk met één onderdeel.
 
 De kaart zoekt de HAFrank-sensoren zelf op, ook als je ze een andere naam geeft.
 

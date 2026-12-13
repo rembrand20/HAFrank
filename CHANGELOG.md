@@ -7,6 +7,12 @@ Versienummers volgen [SemVer](https://semver.org/lang/nl/): `MAJOR.MINOR.PATCH`.
 
 Elke versie is een GitHub-release; HACS laat je daaruit kiezen.
 
+## 0.3.0 – 13 december 2026
+
+- Kaart: elk onderdeel apart aan of uit te zetten: `month`, `day`, `split`, `year`, `prices`, `live`.
+- Kaart: instellen met vinkjes in de kaarteditor van Home Assistant, geen YAML nodig.
+- `show: [account]` blijft werken (= month, day en split).
+
 ## 0.2.0 – 13 december 2026
 
 - Kaart: "Deze maand bij Frank" staat nu bovenaan, met drie tegels zoals in de Frank-app: Verwacht, Werkelijk en Verschil.

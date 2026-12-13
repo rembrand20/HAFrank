@@ -1,9 +1,22 @@
 /* HAFrank dashboardkaart. Wordt automatisch geladen door de integratie.
  *
  * type: custom:hafrank-card
- * show: [account, year, prices, live]   # optioneel, standaard alles wat beschikbaar is
+ * show: [month, day, split, year, prices, live]   # optioneel, standaard alles
  * title: Frank Energie            # optioneel
+ *
+ * Ook in te stellen met de kaarteditor van Home Assistant (vinkjes per onderdeel).
  */
+// Onderdelen in de volgorde waarin ze op de kaart staan.
+const PARTS = [
+  ['month', 'Deze maand bij Frank (verwacht, werkelijk, verschil)'],
+  ['day', 'Dag bij Frank (verwacht, werkelijk, verschil)'],
+  ['split', 'Verdeling stroom, gas en teruglevering per dag'],
+  ['year', 'Contractjaar en jaarafrekening'],
+  ['prices', 'Stroomprijs per kwartier (grafiek en goedkoopste uren)'],
+  ['live', 'Live saldo van je P1-meter'],
+];
+// Oude namen blijven werken.
+const ALIASES = { account: ['month', 'day', 'split'] };
 const CSS = `
 :host{--cheap:#43a047;--mid:var(--disabled-text-color,#9e9e9e);--dear:#ef6c00;--pri:var(--primary-color,#03a9f4)}
 ha-card{padding:16px}
@@ -64,6 +77,17 @@ class HAFrankCard extends HTMLElement {
     return {};
   }
 
+  // Kaarteditor: een vinkje per onderdeel.
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: 'title', selector: { text: {} } },
+        { name: 'show', selector: { select: { multiple: true, mode: 'list', options: PARTS.map(([value, label]) => ({ value, label })) } } },
+      ],
+      computeLabel: (s) => ({ title: 'Titel van de prijsgrafiek (optioneel)', show: 'Wat wil je zien? (niets aangevinkt = alles)' })[s.name],
+    };
+  }
+
   setConfig(config) {
     this.config = config || {};
   }
@@ -100,7 +124,8 @@ class HAFrankCard extends HTMLElement {
 
   show(part) {
     const want = this.config.show;
-    return !want || want.includes(part);
+    if (!Array.isArray(want) || !want.length) return true;
+    return want.some((w) => w === part || (ALIASES[w] || []).includes(part));
   }
 
   render() {
@@ -122,7 +147,12 @@ class HAFrankCard extends HTMLElement {
     if (!price) {
       parts.push(['empty', `<h2>${esc(this.config.title || 'Frank Energie')}</h2><p class="note">Geen HAFrank-sensoren gevonden. Is de integratie ingesteld?</p>`]);
     } else {
-      if (this.e.account_month_difference && this.show('account')) parts.push(['account', this.accountHtml()]);
+      if (this.e.account_month_difference) {
+        if (this.show('month')) parts.push(['month', this.monthHtml()]);
+        if (this.show('day') || this.show('split')) parts.push(['day', this.dayHtml()]);
+        const year = this.yearHtml();
+        if (year) parts.push(['year', year]);
+      }
       if (this.show('prices')) parts.push(['prices', this.pricesHtml(price)]);
       if (this.e.live_today_net && this.show('live')) parts.push(['live', this.liveHtml()]);
     }
@@ -234,7 +264,7 @@ class HAFrankCard extends HTMLElement {
     </div>`;
   }
 
-  accountHtml() {
+  monthHtml() {
     const v = (k) => this.val('account_' + k);
     const reading = this.e.account_month_difference?.attributes.last_meter_reading;
     const until = reading ? new Date(reading).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' }) : 'de laatste meterstand';
@@ -247,7 +277,7 @@ class HAFrankCard extends HTMLElement {
         <span>Vorige factuur</span><span>${eur(v('previous_invoice'))}</span>
       </div>
       <div class="note">Het verschil wordt twee maanden later met je factuur verrekend.</div>
-    </section><section>${this.dayHtml()}</section>${this.yearHtml()}`;
+    </section>`;
   }
 
   dayHtml() {
@@ -257,14 +287,17 @@ class HAFrankCard extends HTMLElement {
     const day = a.day_date ? new Date(a.day_date).toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'long' }) : 'Gisteren';
     const title = day.charAt(0).toUpperCase() + day.slice(1);
     const diff = v('day_difference');
-    const top =
-      diff != null
-        ? this.tilesHtml(a.day_expected, a.day_actual, diff)
-        : `<div class="note">Verwacht, werkelijk en verschil per dag zie je vanaf morgen: HAFrank moet de stand van Frank daarvoor twee dagen achter elkaar zien.</div>`;
-    return `<h2>${title}<small>volgens Frank</small></h2>
+    let top = '';
+    if (this.show('day')) {
+      top =
+        diff != null
+          ? this.tilesHtml(a.day_expected, a.day_actual, diff)
+          : `<div class="note">Verwacht, werkelijk en verschil per dag zie je vanaf morgen: HAFrank moet de stand van Frank daarvoor twee dagen achter elkaar zien.</div>`;
+    }
+    return `<section><h2>${title}<small>volgens Frank</small></h2>
       ${top}
-      ${this.splitHtml()}
-      ${this.yesterdayCheck()}`;
+      ${this.show('split') ? this.splitHtml() : ''}
+      ${this.yesterdayCheck()}</section>`;
   }
 
   // Verdeling van de dag: verbruik per soort en ongeveer welk deel van de kosten.
@@ -288,7 +321,7 @@ class HAFrankCard extends HTMLElement {
       })
       .join('');
     return `<div class="sub" style="margin-top:12px">Verdeling van de kosten (indicatief)</div>${rows}
-      <div class="note">Verbruik volgens Frank. Het bedrag is 'Werkelijk' hierboven; daar zitten ook vaste kosten, netbeheer en belastingen in.</div>`;
+      <div class="note">Verbruik volgens Frank. Het totaal is Frank's 'Werkelijk' van deze dag; daar zitten ook vaste kosten, netbeheer en belastingen in.</div>`;
   }
 
   yesterdayCheck() {
