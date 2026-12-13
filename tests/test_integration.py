@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -58,10 +58,20 @@ ACCOUNT = {
 }
 
 
+# Een volledige dag zoals Frank die per dag geeft (voor 'deze maand').
+DAY_USAGE = {
+    "electricity": {"usageTotal": 20.0, "costsTotal": 6.0, "items": [{"usage": 0.8} for _ in range(24)]},
+    "feedIn": {"usageTotal": 1.0, "costsTotal": -0.1, "items": []},
+    "gas": {"usageTotal": 3.0, "costsTotal": 4.5, "items": []},
+}
+usage_days: list[str] = []
+
+
 @pytest.fixture
 def frank_api(aioclient_mock: AiohttpClientMocker, prices_response: dict) -> list[dict[str, Any]]:
     """Beantwoord elke GraphQL-query zoals Frank dat zou doen."""
     calls: list[dict[str, Any]] = []
+    usage_days.clear()
 
     async def handler(method, url, data):
         calls.append(data)
@@ -80,6 +90,9 @@ def frank_api(aioclient_mock: AiohttpClientMocker, prices_response: dict) -> lis
             )
         elif "monthSummary" in q:
             body = {"data": ACCOUNT}
+        elif "query Usage" in q:
+            usage_days.append(data["variables"]["date"])
+            body = {"data": {"periodUsageAndCosts": DAY_USAGE}}
         elif "userSites" in q:
             body = {
                 "data": {
@@ -163,7 +176,6 @@ async def test_prices_only_with_live_balance(hass: HomeAssistant, frank_api, fre
     assert data.today.export_kwh == pytest.approx(0.5)
     assert data.today.export_revenue == pytest.approx(0.5 * 0.3704, abs=1e-3)
     assert data.today.gas_m3 == pytest.approx(0.1)
-    assert data.this_month.import_kwh == pytest.approx(1.5)
 
     # Wijzigingen binnen 10 s komen alsnog door (nalevering).
     hass.states.async_set("sensor.p1_export", "500.800", {"unit_of_measurement": "kWh"})
@@ -198,12 +210,10 @@ async def test_live_ignores_first_reading_and_resets(hass: HomeAssistant, frank_
         await hass.async_block_till_done()
     assert live.today.import_kwh == pytest.approx(0.3)
 
-    # Volgende dag: dagteller weer op nul, maandteller loopt door, vandaag wordt gisteren.
+    # Volgende dag: dagteller weer op nul (gisteren en deze maand komen van Frank).
     freezer.move_to("2026-12-12 23:00:01+00:00")
     live._midnight(datetime.fromisoformat("2026-12-13T00:00:01+01:00"))
     assert live.today.import_kwh == 0
-    assert live.yesterday.import_kwh == pytest.approx(0.3)
-    assert live.this_month.import_kwh == pytest.approx(0.3)
 
 
 @pytest.mark.freeze_time(NOW)
@@ -238,6 +248,21 @@ async def test_login_flow_and_account(hass: HomeAssistant, frank_api) -> None:
     assert y.attributes["hours_with_data"] == 12
     assert y.attributes["hours_sum"] == pytest.approx(9.6)
     # Eerste dag: nog geen dagverschil, wel de datum.
+    # Deze maand t/m 11 dec uit Frank's dagcijfers: 1-10 dec opgevraagd, 11 dec uit de accountquery.
+    assert sorted(usage_days) == [f"2026-12-{d:02d}" for d in range(1, 11)]
+    m = _state(hass, "month_import_kwh")
+    assert float(m.state) == pytest.approx(10 * 20.0 + 9.8)
+    assert m.attributes["month_days"] == 11
+    assert m.attributes["month_until"] == "2026-12-11"
+    assert float(_state(hass, "month_export_kwh").state) == pytest.approx(10 * 1.0 + 1.6)
+    assert float(_state(hass, "month_gas_m3").state) == pytest.approx(10 * 3.0 + 4.2)
+    # Afgeronde dagen worden niet opnieuw opgevraagd.
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    await entry.runtime_data.account.async_refresh()
+    assert len(usage_days) == 10
+    # Zonder P1-meter: geen P1-sensoren.
+    ent_reg = er.async_get(hass)
+    assert not [e for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id) if "_live_" in e.unique_id]
     d = _state(hass, "day_difference")
     assert d.state == "unknown"
     assert d.attributes["day_date"]
@@ -338,52 +363,21 @@ def test_day_difference_like_the_app() -> None:
     assert "2026-12-10" not in days
 
 
-async def test_backfill_from_history(hass: HomeAssistant, frank_api, freezer: FrozenDateTimeFactory) -> None:
-    """Halverwege de maand geïnstalleerd: maand, vandaag en gisteren uit de P1-geschiedenis."""
-    from unittest.mock import MagicMock, patch
+@pytest.mark.freeze_time(NOW)
+async def test_old_p1_sensors_are_removed(hass: HomeAssistant, frank_api) -> None:
+    """Na de update verdwijnen de P1-sensoren voor deze maand en gisteren uit het register."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-    freezer.move_to(NOW)  # za 12 dec 09:50 NL
     await hass.config.async_set_time_zone("Europe/Amsterdam")
     await _setup_meters(hass)
-    hass.config.components.add("recorder")
-
-    # 2 kWh per uur verbruik, vanaf 1 december 00:00 NL tot 09:00 NL vandaag (uurstatistiek).
-    start = datetime.fromisoformat("2026-11-30T23:00:00+00:00")
-    end = datetime.fromisoformat("2026-12-12T08:00:00+00:00")
-    rows, t, meter = [], start, 900.0
-    while t < end:
-        meter += 2.0
-        rows.append({"start": t.timestamp(), "change": 2.0, "state": meter})
-        t += timedelta(hours=1)
-    # Laatste uurstand 995 kWh; de huidige stand is 1000 kWh (5 kWh in het lopende uur).
-    for r in rows:
-        r["state"] += 995.0 - meter
-
-    def fake_stats(hass_, s, e, ids, period, units, types):
-        assert period == "hour" and "sensor.p1_import" in ids
-        return {"sensor.p1_import": [r for r in rows if s.timestamp() <= r["start"] < e.timestamp()]}
-
-    recorder = MagicMock()
-
-    async def run(fn, *args):
-        return fn(*args)
-
-    recorder.async_add_executor_job = run
-    with (
-        patch("homeassistant.components.recorder.get_instance", return_value=recorder),
-        patch("homeassistant.components.recorder.statistics.statistics_during_period", fake_stats),
-    ):
-        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
-        result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "prices_only"})
-        await hass.config_entries.flow.async_configure(result["flow_id"], METERS)
-        await hass.async_block_till_done()
-    live = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.live
-
-    # Prijzen zijn alleen bekend voor 12 dec (fixture); eerdere dagen geven "geen prijzen".
-    # Vandaag 00:00-09:00 = 9 uur x 2 kWh; daarna nog 100 kWh "gat" tot de huidige stand (1000).
-    assert live.yesterday.import_kwh == 0  # geen prijzen voor 11 dec in de test
-    assert live.today.import_kwh == pytest.approx(9 * 2.0 + 5.0)
-    assert live.today.import_cost > 0
-    assert live.this_month.import_kwh == pytest.approx(live.today.import_kwh)
-    # Draait maar één keer.
-    assert live._data()["backfill"] == 1
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options=METERS)
+    entry.add_to_hass(hass)
+    ent_reg = er.async_get(hass)
+    for key in ("month_net", "yesterday_import_kwh", "today_net"):
+        ent_reg.async_get_or_create("sensor", DOMAIN, f"{entry.entry_id}_live_{key}", config_entry=entry)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    live = {e.unique_id.split("_live_")[1] for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id) if "_live_" in e.unique_id}
+    assert "month_net" not in live and "yesterday_import_kwh" not in live
+    assert "today_net" in live
+    assert _state(hass, "today_net").attributes["estimate"] is True

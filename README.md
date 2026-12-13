@@ -5,8 +5,8 @@ Home Assistant-integratie met dashboardkaart voor **Frank Energie**:
 - stroomprijs **per kwartier**, vandaag en morgen, all-in en kaal;
 - gasprijs;
 - goedkoopste uur en goedkoopste twee uur, plus een schakelaar "stroom nu goedkoop" voor automatiseringen;
-- **live energiekosten** van vandaag en deze maand, berekend uit je P1-meter (HomeWizard) × de kwartierprijs, min wat je teruglevert;
-- na inloggen: net als in de Frank-app **verwacht, werkelijk en het verschil** deze maand (terugkrijgen of bijbetalen), het officiële verbruik van gisteren en je facturen.
+- na inloggen: net als in de Frank-app **verwacht, werkelijk en het verschil** deze maand en per dag (terugkrijgen of bijbetalen), je verbruik deze maand, je contractjaar en je facturen. Alles **uit Frank's eigen cijfers**;
+- optioneel, met een P1-meter (HomeWizard): een **schatting van vandaag**, want Frank heeft het verbruik pas de volgende dag. Zonder P1-meter wordt die schatting niet getoond.
 
 [Voorstel](docs/voorstel.md) · [Mock-up](docs/mockup.html)
 
@@ -16,8 +16,8 @@ Home Assistant-integratie met dashboardkaart voor **Frank Energie**:
 2. Installeer **HAFrank** en herstart Home Assistant.
 3. Instellingen → Apparaten & diensten → **Integratie toevoegen** → *HAFrank*.
 4. Kies **Inloggen met mijn Frank-account** of **Alleen prijzen**.
-5. Kies de tellerstanden van je P1-meter. Een HomeWizard P1 wordt automatisch voorgesteld:
-   - stroom verbruikt (kWh), stroom teruggeleverd (kWh), gas (m³).
+5. Optioneel: kies de tellerstanden van je P1-meter, voor de schatting van vandaag. Een HomeWizard P1 wordt automatisch voorgesteld:
+   - stroom verbruikt (kWh), stroom teruggeleverd (kWh), gas (m³). Laat je ze leeg, dan zie je alleen Frank's cijfers.
 6. Kies hoe teruglevering wordt vergoed (zie hieronder).
 
 Je wachtwoord wordt **niet** opgeslagen, alleen het token dat Frank teruggeeft. Als dat verloopt, vraagt HA je om opnieuw in te loggen.
@@ -45,7 +45,7 @@ show: [month, day, split, year, prices, live]
 | `split` | Verdeling stroom, gas en teruglevering van die dag |
 | `year` | Contractjaar en jaarafrekening |
 | `prices` | Stroomprijs per kwartier, grafiek en goedkoopste uren |
-| `live` | Live saldo vandaag / deze maand van je P1-meter |
+| `live` | Vandaag: schatting van je P1-meter (alleen met P1-meter) |
 
 Laat je `show` weg (of vink je niets aan), dan zie je alles. De volgorde op de kaart staat vast. Wil je een andere volgorde, zet dan meerdere HAFrank-kaarten onder elkaar, elk met één onderdeel.
 
@@ -87,9 +87,10 @@ Weet je wat Frank je vanaf 2027 betaalt? Stel de opslag in via de integratie →
 | Goedkoopste uur, goedkoopste 2 uur | starttijd van het goedkoopste aaneengesloten blok vanaf nu |
 | Gasprijs | all-in per m³ |
 | Stroom nu goedkoop (binair) | aan in het goedkoopste kwart van de dag |
-| Verbruik / teruglevering / gas / kosten / saldo vandaag en deze maand | live, uit je P1-meter |
+| Verbruik / teruglevering / gas / kosten / saldo vandaag (schatting) | uit je P1-meter × kwartierprijs; alleen met P1-meter |
+| Verbruik / teruglevering / gas deze maand (Frank) | opgeteld uit Frank's dagcijfers, t/m de laatste meterstand |
+| Verschil per dag (− = terug) | verwacht en werkelijk per dag, zoals in de Frank-app |
 | Verwacht, werkelijk en verschil deze maand (− = terugkrijgen) | uit je Frank-account, t/m de laatste meterstand |
-| Voorschot | uit je Frank-account (nog te controleren) |
 | Prognose verschil einde maand | als de rest van de maand net zo verloopt als tot nu toe |
 | Verschil dit contractjaar, al verrekend, nog te verrekenen, prognose, einde contractjaar | zie hierboven |
 | Verbruik / teruglevering / gas / saldo gisteren | officieel, uit je Frank-account |
@@ -111,8 +112,9 @@ automation:
 
 ## Goed om te weten
 
-- **Live saldo** = tellerstand × kwartierprijs. Vaste leveringskosten, netbeheerkosten en de vermindering energiebelasting zitten er niet in; die staan wel in de cijfers van Frank.
-- **Frank loopt ongeveer een dag achter**: Frank krijgt je verbruik via de netbeheerder. Daarom komen "vandaag" en "deze maand (live)" van je P1-meter, en "gisteren" en de afrekening van Frank.
+- **Frank is de bron.** Deze maand, per dag, het contractjaar en de facturen komen allemaal van Frank. De P1-meter wordt alleen gebruikt voor **vandaag**, en dat heet overal "schatting".
+- **Frank loopt ongeveer een dag achter**: Frank krijgt je verbruik via de netbeheerder. Daarom bestaat de schatting van vandaag.
+- **Schatting vandaag** = tellerstand × kwartierprijs. Vaste leveringskosten, netbeheerkosten en de vermindering energiebelasting zitten er niet in; die staan wel in de cijfers van Frank. "Verwacht tot nu" is Frank's maandverwachting per dag, naar rato van hoe laat het is.
 - Als Home Assistant uit stond, wordt het verbruik in die tijd bij de volgende meting in één keer geteld, tegen de prijs van dat moment.
 - De prijzen zijn Frank's standaardprijzen per kwartier. Heb je een afwijkende opslag in je contract, dan kan je all-in prijs een fractie verschillen.
 - De API van Frank is **niet officieel**. Als Frank iets verandert, staat alles op één plek (`api.py`) om het snel te herstellen.

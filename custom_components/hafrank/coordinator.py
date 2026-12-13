@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -83,12 +84,16 @@ class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # en rekenen het dagverschil uit het verschil met de dag ervoor.
         self._day_store: Store[dict[str, Any]] = Store(hass, 1, f"hafrank.{entry.entry_id}.days")
         self.days: dict[str, dict[str, Any]] = {}
+        # Verbruik per dag van Frank, voor 'deze maand'. Afgeronde dagen vragen we niet opnieuw op.
+        self._usage_store: Store[dict[str, Any]] = Store(hass, 1, f"hafrank.{entry.entry_id}.usage")
+        self.usage: dict[str, dict[str, Any]] = {}
         self.last_raw: dict[str, Any] | None = None
         self.prices = prices
 
     async def _async_setup(self) -> None:
         self.history = (await self._store.async_load() or {}).get("months", {})
         self.days = (await self._day_store.async_load() or {}).get("days", {})
+        self.usage = (await self._usage_store.async_load() or {}).get("days", {})
 
     async def _fetch(self) -> dict[str, Any]:
         yesterday = dt_util.now().date() - timedelta(days=1)
@@ -117,9 +122,47 @@ class AccountCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if remember_day(self.days, data):
             self._day_store.async_delay_save(lambda: {"days": self.days}, 10)
         data.update(day_summary(self.days, _date(data.get("last_meter_reading"))))
+        await self._month_usage(raw, data)
         data["contract_start_api"] = _site_start(raw, self.entry.data[CONF_SITE_REFERENCE])
         data["year"] = self.year(data)
         return data
+
+    async def _month_usage(self, raw: dict[str, Any], data: dict[str, Any]) -> None:
+        """Verbruik deze maand t/m de laatste meterstand, opgeteld uit Frank's dagcijfers."""
+        today = dt_util.now().date()
+        yesterday = today - timedelta(days=1)
+        changed = False
+        rec = day_usage(raw.get("periodUsageAndCosts") or {})
+        if rec and self.usage.get(yesterday.isoformat()) != rec:
+            self.usage[yesterday.isoformat()] = rec
+            changed = True
+        until = min(_date(data.get("last_meter_reading")) or yesterday, yesterday)
+        first = until.replace(day=1)
+        wanted = [first + timedelta(days=i) for i in range((until - first).days + 1)]
+        todo = [d for d in wanted if not self.usage.get(d.isoformat(), {}).get("complete")]
+        site = self.entry.data[CONF_SITE_REFERENCE]
+        limit = asyncio.Semaphore(4)
+
+        async def fetch(day: date) -> None:
+            nonlocal changed
+            async with limit:
+                try:
+                    rec = day_usage(await self.api.usage(site, day))
+                except FrankError as err:
+                    _LOGGER.debug("Verbruik van %s ophalen mislukt: %s", day, err)
+                    return
+            if rec:
+                self.usage[day.isoformat()] = rec
+                changed = True
+
+        await asyncio.gather(*(fetch(d) for d in todo if d != yesterday or not rec))
+        oldest = (first - timedelta(days=62)).isoformat()
+        for k in [k for k in self.usage if k < oldest]:
+            del self.usage[k]
+            changed = True
+        if changed:
+            self._usage_store.async_delay_save(lambda: {"days": self.usage}, 10)
+        data.update(month_usage(self.usage, wanted, data.get("energy_tax") or {}))
 
     def _energy_tax(self, data: dict[str, Any]) -> None:
         """Energiebelasting per kWh en m³ uit de prijzen (zelfde tarief het hele jaar;
@@ -190,6 +233,58 @@ def remember_month(history: dict[str, dict[str, Any]], data: dict[str, Any]) -> 
 
 
 DAYS_KEPT = 70
+
+
+def day_usage(usage: dict[str, Any]) -> dict[str, Any] | None:
+    """Verbruik en kosten (zonder energiebelasting) van één dag zoals Frank ze geeft."""
+    if not usage:
+        return None
+
+    def part(key: str) -> tuple[float | None, float | None, int]:
+        p = usage.get(key) or {}
+        hours = sum(1 for i in p.get("items") or [] if i.get("usage") is not None)
+        return _num(p.get("usageTotal")), _num(p.get("costsTotal")), hours
+
+    imp_kwh, imp_cost, hours = part("electricity")
+    exp_kwh, exp_cost, _ = part("feedIn")
+    gas_m3, gas_cost, _ = part("gas")
+    if imp_kwh is None and gas_m3 is None:
+        return None
+    return {
+        "import_kwh": imp_kwh,
+        "import_cost": imp_cost,
+        "export_kwh": exp_kwh,
+        "export_revenue": abs(exp_cost) if exp_cost is not None else None,
+        "gas_m3": gas_m3,
+        "gas_cost": gas_cost,
+        "hours": hours,
+        "complete": hours >= 23,
+    }
+
+
+def month_usage(usage: dict[str, dict[str, Any]], days: list[date], tax: dict[str, Any]) -> dict[str, Any]:
+    """Tel de dagen op. Kosten met energiebelasting erbij, alleen als indicatie voor de verdeling."""
+    recs = [usage[d.isoformat()] for d in days if d.isoformat() in usage]
+    if not recs:
+        return {"month_import_kwh": None, "month_export_kwh": None, "month_gas_m3": None, "month_days": 0, "month_until": None}
+
+    def total(key: str) -> float | None:
+        vals = [r[key] for r in recs if r.get(key) is not None]
+        return round(sum(vals), 3) if vals else None
+
+    kwh_tax, m3_tax = tax.get("kwh") or 0.0, tax.get("m3") or 0.0
+    imp, gas, exp = total("import_kwh"), total("gas_m3"), total("export_kwh")
+    imp_cost, gas_cost, exp_rev = total("import_cost"), total("gas_cost"), total("export_revenue")
+    return {
+        "month_import_kwh": imp,
+        "month_export_kwh": exp,
+        "month_gas_m3": gas,
+        "month_import_cost": round(imp_cost + (imp or 0) * kwh_tax, 2) if imp_cost is not None else None,
+        "month_gas_cost": round(gas_cost + (gas or 0) * m3_tax, 2) if gas_cost is not None else None,
+        "month_export_revenue": round(exp_rev + ((exp or 0) * kwh_tax if tax.get("netting") else 0), 2) if exp_rev is not None else None,
+        "month_days": len(recs),
+        "month_until": max(d for d in days if d.isoformat() in usage).isoformat(),
+    }
 
 
 def remember_day(days: dict[str, dict[str, Any]], data: dict[str, Any]) -> bool:

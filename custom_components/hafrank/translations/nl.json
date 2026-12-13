@@ -126,46 +126,34 @@
         "name": "Gasprijs"
       },
       "today_import_kwh": {
-        "name": "Verbruik vandaag"
+        "name": "Verbruik vandaag (schatting)"
       },
       "today_import_cost": {
-        "name": "Kosten stroom vandaag"
+        "name": "Kosten stroom vandaag (schatting)"
       },
       "today_export_kwh": {
-        "name": "Teruglevering vandaag"
+        "name": "Teruglevering vandaag (schatting)"
       },
       "today_export_revenue": {
-        "name": "Opbrengst teruglevering vandaag"
+        "name": "Opbrengst teruglevering vandaag (schatting)"
       },
       "today_gas_m3": {
-        "name": "Gas vandaag"
+        "name": "Gas vandaag (schatting)"
       },
       "today_gas_cost": {
-        "name": "Kosten gas vandaag"
+        "name": "Kosten gas vandaag (schatting)"
       },
       "today_net": {
-        "name": "Saldo vandaag"
+        "name": "Saldo vandaag (schatting)"
       },
       "month_import_kwh": {
-        "name": "Verbruik deze maand"
-      },
-      "month_import_cost": {
-        "name": "Kosten stroom deze maand"
+        "name": "Verbruik deze maand (Frank)"
       },
       "month_export_kwh": {
-        "name": "Teruglevering deze maand"
-      },
-      "month_export_revenue": {
-        "name": "Opbrengst teruglevering deze maand"
+        "name": "Teruglevering deze maand (Frank)"
       },
       "month_gas_m3": {
-        "name": "Gas deze maand"
-      },
-      "month_gas_cost": {
-        "name": "Kosten gas deze maand"
-      },
-      "month_net": {
-        "name": "Saldo deze maand"
+        "name": "Gas deze maand (Frank)"
       },
       "advance_payment": {
         "name": "Voorschot per maand"
@@ -229,15 +217,6 @@
       },
       "year_end": {
         "name": "Einde contractjaar"
-      },
-      "p1_yesterday_import_kwh": {
-        "name": "Verbruik gisteren (P1)"
-      },
-      "p1_yesterday_export_kwh": {
-        "name": "Teruglevering gisteren (P1)"
-      },
-      "p1_yesterday_net": {
-        "name": "Saldo gisteren (P1)"
       }
     },
     "binary_sensor": {

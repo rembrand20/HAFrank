@@ -7,6 +7,16 @@ Versienummers volgen [SemVer](https://semver.org/lang/nl/): `MAJOR.MINOR.PATCH`.
 
 Elke versie is een GitHub-release; HACS laat je daaruit kiezen.
 
+## 0.4.0 – 13 december 2026
+
+Frank is nu de bron; de P1-meter alleen nog voor een schatting van vandaag.
+
+- Nieuw: **verbruik deze maand (Frank)** voor stroom, teruglevering en gas, opgeteld uit Frank's dagcijfers. Afgeronde dagen worden bewaard en niet opnieuw opgevraagd.
+- Kaart: verdeling stroom, gas en teruglevering ook voor de maand.
+- Kaart: het P1-blok heet nu **"Vandaag (schatting)"**, met verwacht tot nu, schatting en verschil. Zonder P1-meter verdwijnt het.
+- **Weg:** de P1-sensoren voor gisteren en deze maand, en het terugrekenen uit de geschiedenis van Home Assistant. Ze worden bij de update automatisch opgeruimd. Gebruikte je ze in een automatisering, gebruik dan de Frank-sensoren voor deze maand.
+- De P1-sensoren voor vandaag hebben "(schatting)" in de naam.
+
 ## 0.3.1 – 13 december 2026
 
 - Kaart: het live-blok heet nu "Energiekosten vandaag / deze maand" en toont het bedrag als kosten, zonder "Je staat in de min". Bijbetalen of terugkrijgen zie je bij "Deze maand bij Frank".

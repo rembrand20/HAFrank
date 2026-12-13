@@ -23,12 +23,12 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HAFrank
         out["account_raw"] = async_redact_data(data.account.last_raw or {}, REDACT)
         out["account_parsed"] = {k: v for k, v in (data.account.data or {}).items() if k != "yesterday_hours"}
         out["month_history"] = data.account.history
+        out["day_history"] = data.account.days
+        out["usage_per_day"] = data.account.usage
     if data.live:
         out["live"] = {
             "day": data.live.day,
             "today": data.live.today.as_dict(),
-            "yesterday": data.live.yesterday.as_dict(),
-            "this_month": data.live.this_month.as_dict(),
             "sensors": data.live.sensors,
         }
     return out

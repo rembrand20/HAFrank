@@ -2,8 +2,6 @@
 
 from datetime import UTC, date, datetime, timedelta
 
-import pytest
-
 from custom_components.hafrank.api import parse_prices
 from custom_components.hafrank.calc import (
     Ledger,
@@ -127,26 +125,3 @@ def test_energy_tax_matches_frank_app():
     add_energy_tax(d, 0.11085, 0.7268, netting=True)
     assert round(d["yesterday_net"], 2) == -10.84  # Frank: 10,90 (rest: vaste kosten)
     assert d["yesterday_excl_energy_tax"]["import_cost"] == 3.70
-
-
-def test_book_hours(prices_response):
-    from custom_components.hafrank.calc import book_hours, hour_price
-
-    prices = _prices(prices_response)
-    h = datetime(2026, 12, 12, 8, 0, tzinfo=UTC)  # 09:00-10:00 NL
-    hp = hour_price(prices, h)
-    quarters = [p for p in prices if h <= p.start < h + timedelta(hours=1)]
-    assert len(quarters) == 4
-    assert hp.total == pytest.approx(sum(p.total for p in quarters) / 4)
-
-    day = datetime(2026, 12, 11, 23, 0, tzinfo=UTC)
-    books = book_hours(
-        {"import": [(h, 2.0), (h - timedelta(hours=1), 1.0)], "export": [(h, 0.5)]},
-        lambda kind, start: hour_price(prices, start),
-        {"today": (day, day + timedelta(days=1)), "before": (day - timedelta(days=1), day)},
-        "saldering",
-        0.0,
-    )
-    assert books["today"].import_kwh == 3.0
-    assert books["today"].export_revenue == pytest.approx(0.5 * hp.total)
-    assert books["before"].import_kwh == 0

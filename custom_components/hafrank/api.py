@@ -70,6 +70,17 @@ query Account($site: String!, $date: String!) {
 """
 
 
+Q_USAGE = """
+query Usage($site: String!, $date: String!) {
+  periodUsageAndCosts(date: $date, siteReference: $site) {
+    electricity { usageTotal costsTotal items { usage } }
+    feedIn { usageTotal costsTotal items { usage } }
+    gas { usageTotal costsTotal items { usage } }
+  }
+}
+"""
+
+
 class FrankError(Exception):
     """Algemene fout bij de Frank-API."""
 
@@ -205,3 +216,8 @@ class FrankApi:
     async def account(self, site: str, day: date) -> dict[str, Any]:
         """Voorschot, maandoverzicht, verbruik van `day` en facturen."""
         return await self._query(Q_ACCOUNT, {"site": site, "date": day.isoformat()}, auth=True)
+
+    async def usage(self, site: str, day: date) -> dict[str, Any]:
+        """Verbruik en kosten van één dag (stroom, teruglevering, gas)."""
+        data = await self._query(Q_USAGE, {"site": site, "date": day.isoformat()}, auth=True)
+        return data.get("periodUsageAndCosts") or {}

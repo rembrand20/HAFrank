@@ -126,46 +126,34 @@
         "name": "Gas price"
       },
       "today_import_kwh": {
-        "name": "Imported today"
+        "name": "Imported today (estimate)"
       },
       "today_import_cost": {
-        "name": "Electricity cost today"
+        "name": "Electricity cost today (estimate)"
       },
       "today_export_kwh": {
-        "name": "Exported today"
+        "name": "Exported today (estimate)"
       },
       "today_export_revenue": {
-        "name": "Feed-in revenue today"
+        "name": "Feed-in revenue today (estimate)"
       },
       "today_gas_m3": {
-        "name": "Gas today"
+        "name": "Gas today (estimate)"
       },
       "today_gas_cost": {
-        "name": "Gas cost today"
+        "name": "Gas cost today (estimate)"
       },
       "today_net": {
-        "name": "Balance today"
+        "name": "Balance today (estimate)"
       },
       "month_import_kwh": {
-        "name": "Imported this month"
-      },
-      "month_import_cost": {
-        "name": "Electricity cost this month"
+        "name": "Imported this month (Frank)"
       },
       "month_export_kwh": {
-        "name": "Exported this month"
-      },
-      "month_export_revenue": {
-        "name": "Feed-in revenue this month"
+        "name": "Exported this month (Frank)"
       },
       "month_gas_m3": {
-        "name": "Gas this month"
-      },
-      "month_gas_cost": {
-        "name": "Gas cost this month"
-      },
-      "month_net": {
-        "name": "Balance this month"
+        "name": "Gas this month (Frank)"
       },
       "advance_payment": {
         "name": "Monthly advance payment"
@@ -229,15 +217,6 @@
       },
       "year_end": {
         "name": "End of contract year"
-      },
-      "p1_yesterday_import_kwh": {
-        "name": "Imported yesterday (P1)"
-      },
-      "p1_yesterday_export_kwh": {
-        "name": "Exported yesterday (P1)"
-      },
-      "p1_yesterday_net": {
-        "name": "Balance yesterday (P1)"
       }
     },
     "binary_sensor": {

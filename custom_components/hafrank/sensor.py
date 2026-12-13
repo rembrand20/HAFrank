@@ -10,6 +10,7 @@ from typing import Any
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription, SensorStateClass
 from homeassistant.const import CURRENCY_EURO, UnitOfEnergy, UnitOfVolume
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -184,10 +185,10 @@ class PriceSensor(CoordinatorEntity[PriceCoordinator], SensorEntity):
         return attrs
 
 
-# ---------------------------------------------------------------- live saldo
+# ---------------------------------------------------------------- schatting vandaag (P1)
 
 LIVE_SENSORS: tuple[tuple[str, str, Callable[[Ledger], float]], ...] = (
-    # (sleutel, eenheid, waarde) -- voor "today" en "month"
+    # (sleutel, eenheid, waarde) -- alleen voor vandaag
     ("import_kwh", UnitOfEnergy.KILO_WATT_HOUR, lambda led: led.import_kwh),
     ("import_cost", CURRENCY_EURO, lambda led: led.import_cost),
     ("export_kwh", UnitOfEnergy.KILO_WATT_HOUR, lambda led: led.export_kwh),
@@ -207,7 +208,7 @@ class LiveSensor(SensorEntity):
         self._period = period
         self._fn = fn
         self._key = f"{period}_{key}"
-        self._attr_translation_key = f"p1_{self._key}" if period == "yesterday" else self._key
+        self._attr_translation_key = self._key
         self._attr_unique_id = f"{entry.entry_id}_live_{self._key}"
         self._attr_device_info = device(entry)
         self._attr_native_unit_of_measurement = unit
@@ -222,28 +223,26 @@ class LiveSensor(SensorEntity):
             self._attr_device_class = SensorDeviceClass.GAS
             self._attr_state_class = SensorStateClass.TOTAL_INCREASING
 
-        if period == "yesterday":
-            # Vaste waarde per dag: geen statistiek, alleen ter controle.
-            self._attr_state_class = None
-
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self._live.add_listener(self.async_write_ha_state))
 
     @property
     def native_value(self) -> float:
-        ledger = {"today": self._live.today, "yesterday": self._live.yesterday}.get(self._period, self._live.this_month)
-        return round(self._fn(ledger), 4)
+        return round(self._fn(self._live.today), 4)
 
     @property
     def last_reset(self) -> datetime | None:
         if self._attr_state_class != SensorStateClass.TOTAL:
             return None
-        start = dt_util.start_of_local_day()
-        return start if self._period == "today" else start.replace(day=1)
+        return dt_util.start_of_local_day()
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {"hafrank": f"live_{self._key}", "updated": self._live.updated.isoformat() if self._live.updated else None}
+        return {
+            "hafrank": f"live_{self._key}",
+            "estimate": True,
+            "updated": self._live.updated.isoformat() if self._live.updated else None,
+        }
 
 
 # ---------------------------------------------------------------- account
@@ -255,6 +254,9 @@ ACCOUNT_SENSORS: tuple[tuple[str, str | None], ...] = (
     ("month_difference", CURRENCY_EURO),
     ("month_forecast", CURRENCY_EURO),
     ("day_difference", CURRENCY_EURO),
+    ("month_import_kwh", UnitOfEnergy.KILO_WATT_HOUR),
+    ("month_export_kwh", UnitOfEnergy.KILO_WATT_HOUR),
+    ("month_gas_m3", UnitOfVolume.CUBIC_METERS),
     ("year_total", CURRENCY_EURO),
     ("year_settled", CURRENCY_EURO),
     ("year_pending", CURRENCY_EURO),
@@ -278,6 +280,9 @@ ACCOUNT_EXTRA = {
     "expected_costs_until_reading": ("last_meter_reading",),
     "month_difference": ("last_meter_reading", "expected_costs_until_reading", "actual_costs_until_reading"),
     "day_difference": ("day_date", "day_expected", "day_actual"),
+    "month_import_kwh": ("month_until", "month_days", "month_import_cost"),
+    "month_export_kwh": ("month_until", "month_days", "month_export_revenue"),
+    "month_gas_m3": ("month_until", "month_days", "month_gas_cost"),
     "previous_invoice": ("previous_invoice_period",),
     "current_invoice": ("current_invoice_period",),
 }
@@ -347,10 +352,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HAFrankConfigEntry, add:
     entities: list[Entity] = [PriceSensor(entry, d) for d in PRICE_SENSORS]
     live = entry.runtime_data.live
     if live:
-        for period in ("today", "yesterday", "month"):
+        for period in ("today",):
             for key, unit, fn in LIVE_SENSORS:
-                if period == "yesterday" and key not in ("import_kwh", "export_kwh", "net"):
-                    continue
                 kind = (
                     "gas"
                     if key.startswith("gas")
@@ -365,4 +368,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: HAFrankConfigEntry, add:
                 entities.append(LiveSensor(entry, period, key, unit, fn))
     if entry.runtime_data.account:
         entities += [AccountSensor(entry, k, u) for k, u in ACCOUNT_SENSORS]
+    _remove_old_p1_sensors(hass, entry, {e.unique_id for e in entities})
     add(entities)
+
+
+def _remove_old_p1_sensors(hass: HomeAssistant, entry: HAFrankConfigEntry, keep: set[str | None]) -> None:
+    """P1-sensoren voor gisteren en deze maand bestaan niet meer (die cijfers komen nu van Frank),
+    en zonder P1-meter ook die van vandaag niet. Haal ze uit het entiteitenregister."""
+    registry = er.async_get(hass)
+    for ent in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if ent.domain == "sensor" and ent.unique_id.startswith(f"{entry.entry_id}_live_") and ent.unique_id not in keep:
+            registry.async_remove(ent.entity_id)
