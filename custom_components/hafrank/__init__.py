@@ -22,12 +22,14 @@ from .const import (
     CONF_FEED_IN_MODE,
     CONF_GAS_SENSOR,
     CONF_IMPORT_SENSOR,
+    CONF_JOULO_TOKEN,
     CONF_REFRESH_TOKEN,
     DOMAIN,
     FEED_IN_AUTO,
     FRONTEND_URL,
 )
 from .coordinator import AccountCoordinator, PriceCoordinator
+from .joulo import JouloApi, JouloCoordinator
 from .live import LiveTracker
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
@@ -39,6 +41,7 @@ class HAFrankData:
     account: AccountCoordinator | None
     live: LiveTracker | None
     options: dict
+    joulo: JouloCoordinator | None = None
 
 
 type HAFrankConfigEntry = ConfigEntry[HAFrankData]
@@ -88,7 +91,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: HAFrankConfigEntry) -> b
         )
         await live.async_start()
 
-    entry.runtime_data = HAFrankData(prices, account, live, dict(entry.options))
+    joulo = None
+    if token := entry.options.get(CONF_JOULO_TOKEN):
+        joulo = JouloCoordinator(hass, entry, JouloApi(session, token))
+        # Geen first_refresh: als Joulo even niet werkt, moet de rest van HAFrank gewoon starten.
+        await joulo.async_refresh()
+
+    entry.runtime_data = HAFrankData(prices, account, live, dict(entry.options), joulo)
 
     @callback
     def _quarter(now: datetime) -> None:

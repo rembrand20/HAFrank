@@ -13,6 +13,7 @@ const PARTS = [
   ['split', 'Verdeling stroom, gas en teruglevering (maand en dag)'],
   ['chart', 'Ontwikkeling: verschil per dag en per maand (grafiek)'],
   ['year', 'Contractjaar en jaarafrekening'],
+  ['ere', "Joulo: ERE's uit thuisladen (uitbetaald, te ontvangen, per maand en kwartaal)"],
   ['prices', 'Stroomprijs per kwartier (grafiek en goedkoopste uren)'],
   ['live', 'Vandaag: schatting van je P1-meter'],
 ];
@@ -34,6 +35,9 @@ section+section,[data-part]+[data-part]{border-top:1px solid var(--divider-color
 .kv.dev{font-size:15px}.arrow{font-weight:700;margin-right:6px}
 .kv.pick{background:var(--secondary-background-color);border-radius:8px;padding:8px 10px}
 .tabs.seg{display:grid;grid-template-columns:1fr 1fr;margin-top:12px}
+.qgrid{display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;gap:3px 8px;font-size:13px;margin-top:4px;font-variant-numeric:tabular-nums}
+.qgrid span:nth-child(4n+2),.qgrid span:nth-child(4n+3),.qgrid span:nth-child(4n){text-align:right}
+.qgrid span:nth-child(-n+4){color:var(--secondary-text-color);font-size:12px}
 .badge.est{background:var(--mid);font-size:11px;padding:1px 8px}
 .tiles .diff.back{background:var(--cheap);color:#fff}.tiles .diff.extra{background:var(--dear);color:#fff}
 .tiles .diff.back span,.tiles .diff.extra span{color:inherit;opacity:.85}
@@ -168,6 +172,7 @@ class HAFrankCard extends HTMLElement {
         const year = this.yearHtml();
         if (year) parts.push(['year', year]);
       }
+      if (this.e.ere_year && this.show('ere')) parts.push(['ere', this.ereHtml()]);
       if (this.show('prices')) parts.push(['prices', this.pricesHtml(price)]);
       if (this.e.live_today_net && this.show('live')) parts.push(['live', this.liveHtml()]);
     }
@@ -444,6 +449,49 @@ class HAFrankCard extends HTMLElement {
         <button data-k="dev" data-v="month" aria-pressed="${mode === 'month'}">Deze maand</button>
         <button data-k="dev" data-v="year" aria-pressed="${mode === 'year'}" ${yt ? '' : 'disabled'}>Dit jaar</button>
       </div>
+    </section>`;
+  }
+
+  // Joulo: alleen de ERE's. Bedragen die nog niet vaststaan heten 'schatting'.
+  ereHtml() {
+    const v = (k) => this.val(k);
+    const a = this.e.ere_year.attributes;
+    const year = a.year || new Date().getFullYear();
+    const n1 = (x) => (x == null ? '–' : num(x, 1));
+    const byMonth = Object.fromEntries((a.months || []).map((m) => [m.month, m.ere]));
+    const months = Array.from({ length: 12 }, (_, i) => {
+      const key = `${year}-${String(i + 1).padStart(2, '0')}`;
+      return [key, byMonth[key] ?? null];
+    });
+    const mx = Math.max(1, ...months.map(([, e]) => e || 0));
+    const W = 320, H = 96, bh = 72, cw = W / 12;
+    const nowKey = new Date().toISOString().slice(0, 7);
+    const bars = months
+      .map(([key, e], i) => {
+        const h = e ? Math.max(1.5, (e / mx) * bh) : 0;
+        const lbl = new Date(key + '-01').toLocaleDateString('nl-NL', { month: 'narrow' }).toUpperCase();
+        return `${h ? `<rect x="${i * cw + cw * 0.18}" y="${bh - h}" width="${cw * 0.64}" height="${h}" rx="2" fill="var(--cheap)" opacity="${key === nowKey ? 0.55 : 1}"><title>${new Date(key + '-01').toLocaleDateString('nl-NL', { month: 'long' })}: ${n1(e)} ERE</title></rect>` : ''}<text x="${i * cw + cw / 2}" y="${H - 4}" text-anchor="middle">${lbl}</text>`;
+      })
+      .join('');
+    const q = (a.quarters || [])
+      .map((r) => `<span>${esc(String(r.quarter || '').replace('-', ' '))}</span><span>${n1(r.ere)}</span><span>${n1(r.sold_ere)}</span><span>${r.price_per_ere == null ? '–' : eur(r.price_per_ere, 3)}</span>`)
+      .join('');
+    return `<section>
+      <h2>ERE's ${year}<small>Joulo</small></h2>
+      <div class="tiles">
+        <div><span>Uitbetaald</span><b>${eur(v('ere_paid'))}</b></div>
+        <div><span>Nog te ontvangen</span><b>${eur(v('ere_to_receive'))}</b></div>
+        <div><span>Prognose ${year} <span class="badge est">schatting</span></span><b>${eur(v('ere_forecast_year'))}</b></div>
+      </div>
+      <div class="kv">
+        <span>ERE's dit jaar</span><span>${n1(v('ere_year'))}</span>
+        <span>ERE's deze maand</span><span>${n1(v('ere_month'))}</span>
+        <span>Nog niet verkocht</span><span>${n1(v('ere_unsold'))} ERE · ≈ ${eur(v('ere_unsold_value'))}</span>
+      </div>
+      <div class="sub" style="margin-top:12px">ERE's per maand</div>
+      <svg class="devchart" viewBox="0 0 ${W} ${H}">${bars}</svg>
+      ${q ? `<div class="sub" style="margin-top:8px">Per kwartaal</div><div class="qgrid"><span>Kwartaal</span><span>ERE's</span><span>Verkocht</span><span>Prijs/ERE</span>${q}</div>` : ''}
+      <div class="note">Prijs nu ${eur(v('ere_price'), 3)} per ERE (Joulo) · servicekosten ${v('ere_fee') == null ? '–' : num(v('ere_fee'), 0) + '%'}. Joulo betaalt per kwartaal uit; de prognose en de waarde van nog niet verkochte ERE's hangen af van de ERE-prijs.</div>
     </section>`;
   }
 

@@ -35,7 +35,7 @@ Optioneel kies je per onderdeel wat je ziet. Dat kan met vinkjes in de kaartedit
 ```yaml
 type: custom:hafrank-card
 title: Stroom
-show: [month, day, split, chart, year, prices, live]
+show: [month, day, split, chart, year, ere, prices, live]
 ```
 
 | Onderdeel | Wat je ziet |
@@ -45,6 +45,7 @@ show: [month, day, split, chart, year, prices, live]
 | `split` | Verdeling stroom, gas en teruglevering van die dag |
 | `chart` | Ontwikkeling: verschil per dag (deze maand) en per maand (dit contractjaar), zoals in de Frank-app |
 | `year` | Contractjaar en jaarafrekening |
+| `ere` | Joulo: ERE's uit thuisladen (alleen als je Joulo hebt ingesteld) |
 | `prices` | Stroomprijs per kwartier, grafiek en goedkoopste uren |
 | `live` | Vandaag: schatting van je P1-meter (alleen met P1-meter) |
 
@@ -110,6 +111,15 @@ automation:
         target:
           entity_id: switch.laadpaal
 ```
+
+## Joulo: ERE's uit thuisladen (optioneel)
+
+Laad je thuis via [Joulo](https://joulo.nl), dan kan HAFrank je **ERE's** (emissiereductie-eenheden) laten zien. HAFrank leest alleen; je laadpaal wordt niet aangestuurd.
+
+1. Maak in je Joulo-dashboard een token: **Developer → API** (begint met `jpt_`).
+2. Instellingen → Apparaten & diensten → HAFrank → **Configureren** → **Joulo (ERE's)** → plak het token.
+
+Je krijgt een apparaat **Joulo ERE's** met: ERE's dit jaar en deze maand, uitbetaald, nog uit te betalen, nog niet verkocht (aantal en waarde), prognose dit jaar, ERE-prijs en servicekosten. Alles per kalenderjaar, zoals Joulo en de NEa rekenen. De prognose en de waarde van nog niet verkochte ERE's zijn Joulo's schatting. Gegevens worden elk uur opgehaald.
 
 ## Goed om te weten
 

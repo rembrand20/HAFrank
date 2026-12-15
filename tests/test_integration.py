@@ -448,3 +448,119 @@ async def test_year_from_frank_month_insights(hass: HomeAssistant, frank_api, mo
     # Verschil per dag deze maand voor de grafiek (nog geen dagen gezien = leeg).
     days = _state(hass, "month_difference").attributes["days"]
     assert [d["date"] for d in days][:2] == ["2026-12-01", "2026-12-02"] and len(days) == 11
+
+
+ERE_POSITION = {
+    "compliance_year": 2026,
+    "effective_fee_pct": 20,
+    "indicative_price_per_ere": 0.451,
+    "year_ere": 640.2,
+    "paid": {"ere": 300.0, "net_eur": 108.0, "price_per_ere": 0.45},
+    "payable": {"ere": 100.0, "net_eur": 36.0, "price_per_ere": 0.45},
+    "reserved": {"ere": 50.0, "net_eur": 11.1, "price_per_ere": 0.2775},
+    "unsold": {"ere": 190.2, "forecast_net_eur": 37.3},
+    "forecast_confidence": "medium",
+    "total_expected_eur": 230.5,
+    "quarters": [
+        {"quarter": "2026-Q1", "ere": 150.0, "sold_ere": 150.0, "price_per_ere": 0.48},
+        {"quarter": "2026-Q2", "ere": 150.0, "sold_ere": 150.0, "price_per_ere": 0.42},
+        {"quarter": "2026-Q3", "ere": 150.0, "sold_ere": 150.0, "price_per_ere": 0.2775},
+        {"quarter": "2026-Q4", "ere": 190.2, "sold_ere": 0.0, "price_per_ere": None},
+    ],
+}
+ERE_ENERGY = {
+    "total_kwh": 1924.0,
+    "total_ere_credits": 640.2,
+    "months": [{"month": "2026-11", "kwh": 300.0, "ere_credits": 99.8}, {"month": "2026-12", "kwh": 120.0, "ere_credits": 39.9}],
+}
+
+
+@pytest.fixture
+def joulo_api(aioclient_mock: AiohttpClientMocker) -> list[str]:
+    """Joulo met token 'jpt_goed'; elk ander token geeft 401."""
+    from custom_components.hafrank.const import JOULO_URL
+
+    seen: list[str] = []
+    for path, body in (("ere-position", ERE_POSITION), ("energy", ERE_ENERGY)):
+        aioclient_mock.get(JOULO_URL + path, json=body)
+    return seen
+
+
+@pytest.mark.freeze_time(NOW)
+async def test_joulo_ere(hass: HomeAssistant, frank_api, joulo_api, aioclient_mock: AiohttpClientMocker) -> None:
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.hafrank.diagnostics import async_get_config_entry_diagnostics
+
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options={"joulo_token": "jpt_geheim"})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert float(_state(hass, "ere_year").state) == pytest.approx(640.2)
+    assert float(_state(hass, "ere_month").state) == pytest.approx(39.9)
+    assert float(_state(hass, "ere_paid").state) == pytest.approx(108.0)
+    assert float(_state(hass, "ere_to_receive").state) == pytest.approx(36.0 + 11.1)
+    assert float(_state(hass, "ere_unsold").state) == pytest.approx(190.2)
+    forecast = _state(hass, "ere_forecast_year")
+    assert float(forecast.state) == pytest.approx(230.5)
+    assert forecast.attributes["estimate"] is True
+    assert float(_state(hass, "ere_price").state) == pytest.approx(0.451)
+    assert float(_state(hass, "ere_fee").state) == 20
+    year = _state(hass, "ere_year")
+    assert [q["quarter"] for q in year.attributes["quarters"]][0] == "2026-Q1"
+    assert year.attributes["months"][-1] == {"month": "2026-12", "ere": 39.9, "kwh": 120.0}
+
+    # Juiste aanroep: Bearer-token en het kalenderjaar.
+    calls = [c for c in aioclient_mock.mock_calls if "joulo" in str(c[1])]
+    assert any("year=2026" in str(c[1]) for c in calls)
+    assert any("from=2026-01" in str(c[1]) and "to=2026-12" in str(c[1]) for c in calls)
+    assert all(c[3]["Authorization"] == "Bearer jpt_geheim" for c in calls)
+
+    # Het token komt nooit in de diagnose.
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert "jpt_geheim" not in str(diag)
+    assert diag["joulo_parsed"]["ere_paid"] == 108.0
+
+
+@pytest.mark.freeze_time(NOW)
+async def test_joulo_options_and_bad_token(hass: HomeAssistant, frank_api, aioclient_mock: AiohttpClientMocker) -> None:
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.hafrank.const import JOULO_URL
+
+    aioclient_mock.get(JOULO_URL + "ere-position", status=401, json={"error": "invalid token"})
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.MENU and "joulo" in result["menu_options"]
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "joulo"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"joulo_token": "jpt_fout"})
+    assert result["errors"] == {"base": "joulo_auth"}
+    # Leeg = Joulo uit; de rest van HAFrank blijft werken.
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"joulo_token": ""})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["joulo_token"] is None
+    await hass.async_block_till_done()
+    assert _state(hass, "electricity_price").state not in ("unknown", "unavailable")
+
+
+@pytest.mark.freeze_time(NOW)
+async def test_joulo_down_does_not_block_frank(hass: HomeAssistant, frank_api, aioclient_mock: AiohttpClientMocker) -> None:
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.hafrank.const import JOULO_URL
+
+    aioclient_mock.get(JOULO_URL + "ere-position", status=500)
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options={"joulo_token": "jpt_x"})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _state(hass, "ere_paid").state == "unavailable"
+    assert _state(hass, "electricity_price").state not in ("unknown", "unavailable")

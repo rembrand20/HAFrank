@@ -59,7 +59,8 @@
         "title": "Instellingen HAFrank",
         "menu_options": {
           "meters": "P1-meter en teruglevering",
-          "contract": "Contractjaar en eerdere maanden"
+          "contract": "Contractjaar en eerdere maanden",
+          "joulo": "Joulo (ERE's)"
         }
       },
       "meters": {
@@ -84,7 +85,18 @@
         "title": "Eerdere maanden",
         "description": "Contractjaar {start} t/m {end}. Vul per maand het **Verschil** uit de Frank-app in (negatief = terugkrijgen). Maanden die HAFrank zelf heeft gezien hoef je niet in te vullen.",
         "data": {}
+      },
+      "joulo": {
+        "title": "Joulo: ERE's uitlezen",
+        "description": "Plak je Joulo API-token (begint met `jpt_`). Je maakt het in je Joulo-dashboard onder Developer → API. HAFrank leest alleen je ERE's; de laadpaal wordt niet aangestuurd. {status} Laat leeg en sla op om Joulo uit te zetten.",
+        "data": {
+          "joulo_token": "Joulo API-token"
+        }
       }
+    },
+    "error": {
+      "joulo_auth": "Joulo weigert dit token. Controleer of je het helemaal hebt gekopieerd en of de API aan staat.",
+      "joulo_connect": "Kan Joulo nu niet bereiken. Probeer het later opnieuw."
     }
   },
   "selector": {
@@ -217,6 +229,33 @@
       },
       "year_end": {
         "name": "Einde contractjaar"
+      },
+      "ere_year": {
+        "name": "ERE's dit jaar"
+      },
+      "ere_month": {
+        "name": "ERE's deze maand"
+      },
+      "ere_paid": {
+        "name": "ERE uitbetaald"
+      },
+      "ere_to_receive": {
+        "name": "ERE nog uit te betalen"
+      },
+      "ere_unsold": {
+        "name": "ERE's nog niet verkocht"
+      },
+      "ere_unsold_value": {
+        "name": "Waarde ERE's nog niet verkocht"
+      },
+      "ere_forecast_year": {
+        "name": "ERE prognose dit jaar"
+      },
+      "ere_price": {
+        "name": "ERE-prijs (Joulo)"
+      },
+      "ere_fee": {
+        "name": "Servicekosten Joulo"
       }
     },
     "binary_sensor": {

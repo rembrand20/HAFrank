@@ -25,6 +25,7 @@ from .const import (
     CONF_FEED_IN_MODE,
     CONF_GAS_SENSOR,
     CONF_IMPORT_SENSOR,
+    CONF_JOULO_TOKEN,
     CONF_MANUAL_MONTHS,
     CONF_REFRESH_TOKEN,
     CONF_SITE_ADDRESS,
@@ -33,6 +34,9 @@ from .const import (
     FEED_IN_AUTO,
     FEED_IN_MODES,
 )
+from .joulo import JouloApi, JouloAuthError, JouloError
+
+_PASSWORD = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
 
 # Achtervoegsels van de unique_id's van de HomeWizard P1-integratie.
 HOMEWIZARD_HINTS = {
@@ -198,8 +202,31 @@ class HAFrankOptionsFlow(OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if CONF_SITE_REFERENCE not in self.config_entry.data:
-            return await self.async_step_meters()
-        return self.async_show_menu(step_id="init", menu_options=["meters", "contract"])
+            return self.async_show_menu(step_id="init", menu_options=["meters", "joulo"])
+        return self.async_show_menu(step_id="init", menu_options=["meters", "contract", "joulo"])
+
+    async def async_step_joulo(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Joulo-token voor de ERE's. Leeg = Joulo uit."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            token = (user_input.get(CONF_JOULO_TOKEN) or "").strip()
+            if not token:
+                return self._save({CONF_JOULO_TOKEN: None})
+            try:
+                await JouloApi(async_get_clientsession(self.hass), token).ere_position(dt_util.now().year)
+            except JouloAuthError:
+                errors["base"] = "joulo_auth"
+            except JouloError:
+                errors["base"] = "joulo_connect"
+            else:
+                return self._save({CONF_JOULO_TOKEN: token})
+        has_token = bool(self.config_entry.options.get(CONF_JOULO_TOKEN))
+        return self.async_show_form(
+            step_id="joulo",
+            data_schema=vol.Schema({vol.Optional(CONF_JOULO_TOKEN): _PASSWORD}),
+            errors=errors,
+            description_placeholders={"status": "Er is al een token ingesteld." if has_token else "Nog geen token ingesteld."},
+        )
 
     def _save(self, changes: dict[str, Any]) -> ConfigFlowResult:
         return self.async_create_entry(data={**self.config_entry.options, **changes})

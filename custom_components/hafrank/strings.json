@@ -59,7 +59,8 @@
         "title": "HAFrank settings",
         "menu_options": {
           "meters": "P1 meter and feed-in",
-          "contract": "Contract year and earlier months"
+          "contract": "Contract year and earlier months",
+          "joulo": "Joulo (EREs)"
         }
       },
       "meters": {
@@ -84,7 +85,18 @@
         "title": "Earlier months",
         "description": "Contract year {start} to {end}. Enter the monthly **Difference** from the Frank app (negative = refund). Months HAFrank has seen itself can stay empty.",
         "data": {}
+      },
+      "joulo": {
+        "title": "Joulo: read EREs",
+        "description": "Paste your Joulo API token (starts with `jpt_`), created in the Joulo dashboard under Developer → API. HAFrank only reads your EREs; your charger is not controlled. {status} Leave empty and save to turn Joulo off.",
+        "data": {
+          "joulo_token": "Joulo API token"
+        }
       }
+    },
+    "error": {
+      "joulo_auth": "Joulo rejects this token. Check that you copied all of it and that the API is enabled.",
+      "joulo_connect": "Cannot reach Joulo right now. Please try again later."
     }
   },
   "selector": {
@@ -217,6 +229,33 @@
       },
       "year_end": {
         "name": "End of contract year"
+      },
+      "ere_year": {
+        "name": "EREs this year"
+      },
+      "ere_month": {
+        "name": "EREs this month"
+      },
+      "ere_paid": {
+        "name": "ERE paid out"
+      },
+      "ere_to_receive": {
+        "name": "ERE still to be paid"
+      },
+      "ere_unsold": {
+        "name": "EREs not yet sold"
+      },
+      "ere_unsold_value": {
+        "name": "Value of EREs not yet sold"
+      },
+      "ere_forecast_year": {
+        "name": "ERE forecast this year"
+      },
+      "ere_price": {
+        "name": "ERE price (Joulo)"
+      },
+      "ere_fee": {
+        "name": "Joulo service fee"
       }
     },
     "binary_sensor": {

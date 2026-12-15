@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription, SensorStateClass
-from homeassistant.const import CURRENCY_EURO, UnitOfEnergy, UnitOfVolume
+from homeassistant.const import CURRENCY_EURO, PERCENTAGE, UnitOfEnergy, UnitOfVolume
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
@@ -22,6 +22,7 @@ from .api import DayPrices, Price
 from .calc import Ledger, cheapest_block, feed_in_mode_for, feed_in_price, level, price_at
 from .const import DOMAIN
 from .coordinator import AccountCoordinator, PriceCoordinator, PriceData
+from .joulo import JouloCoordinator
 from .live import LiveTracker
 
 EUR_KWH = f"{CURRENCY_EURO}/{UnitOfEnergy.KILO_WATT_HOUR}"
@@ -351,6 +352,79 @@ class AccountSensor(CoordinatorEntity[AccountCoordinator], SensorEntity):
         return attrs
 
 
+# ---------------------------------------------------------------- Joulo: ERE's
+
+ERE_SENSORS: tuple[tuple[str, str | None, int], ...] = (
+    # (sleutel, eenheid, decimalen)
+    ("ere_year", "ERE", 1),
+    ("ere_month", "ERE", 1),
+    ("ere_paid", CURRENCY_EURO, 2),
+    ("ere_to_receive", CURRENCY_EURO, 2),
+    ("ere_unsold", "ERE", 1),
+    ("ere_unsold_value", CURRENCY_EURO, 2),
+    ("ere_forecast_year", CURRENCY_EURO, 2),
+    ("ere_price", f"{CURRENCY_EURO}/ERE", 3),
+    ("ere_fee", PERCENTAGE, 1),
+)
+# Bedragen die nog niet vaststaan (Joulo's schatting).
+ERE_ESTIMATES = {"ere_unsold_value", "ere_forecast_year"}
+
+
+def joulo_device(entry: HAFrankConfigEntry) -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={(DOMAIN, f"{entry.entry_id}_joulo")},
+        name="Joulo ERE's",
+        manufacturer="Joulo",
+        model="ERE's (via HAFrank)",
+        entry_type=DeviceEntryType.SERVICE,
+        configuration_url="https://joulo.nl",
+    )
+
+
+class EreSensor(CoordinatorEntity[JouloCoordinator], SensorEntity):
+    _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset({"months", "quarters"})
+
+    def __init__(self, entry: HAFrankConfigEntry, key: str, unit: str | None, precision: int) -> None:
+        super().__init__(entry.runtime_data.joulo)  # type: ignore[arg-type]
+        self._key = key
+        self._attr_translation_key = key
+        self._attr_unique_id = f"{entry.entry_id}_{key}"
+        self._attr_device_info = joulo_device(entry)
+        self._attr_native_unit_of_measurement = unit
+        self._attr_suggested_display_precision = precision
+        if unit == CURRENCY_EURO:
+            self._attr_device_class = SensorDeviceClass.MONETARY
+        if key in ("ere_year", "ere_month"):
+            self._attr_state_class = SensorStateClass.TOTAL
+
+    @property
+    def native_value(self) -> Any:
+        return (self.coordinator.data or {}).get(self._key)
+
+    @property
+    def last_reset(self) -> datetime | None:
+        if self._key == "ere_year":
+            return dt_util.start_of_local_day().replace(month=1, day=1)
+        if self._key == "ere_month":
+            return dt_util.start_of_local_day().replace(day=1)
+        return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        d = self.coordinator.data or {}
+        attrs: dict[str, Any] = {"hafrank": self._key, "estimate": self._key in ERE_ESTIMATES}
+        if self._key == "ere_year":
+            attrs.update({"year": d.get("year"), "months": d.get("months"), "quarters": d.get("quarters")})
+        if self._key == "ere_paid":
+            attrs["ere"] = d.get("ere_paid_count")
+        if self._key == "ere_to_receive":
+            attrs.update({"payable": d.get("ere_payable"), "reserved": d.get("ere_reserved")})
+        if self._key == "ere_forecast_year":
+            attrs["confidence"] = d.get("ere_forecast_confidence")
+        return attrs
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: HAFrankConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
     entities: list[Entity] = [PriceSensor(entry, d) for d in PRICE_SENSORS]
     live = entry.runtime_data.live
@@ -371,6 +445,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HAFrankConfigEntry, add:
                 entities.append(LiveSensor(entry, period, key, unit, fn))
     if entry.runtime_data.account:
         entities += [AccountSensor(entry, k, u) for k, u in ACCOUNT_SENSORS]
+    if entry.runtime_data.joulo:
+        entities += [EreSensor(entry, k, u, p) for k, u, p in ERE_SENSORS]
     _remove_old_p1_sensors(hass, entry, {e.unique_id for e in entities})
     add(entities)
 

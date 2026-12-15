@@ -7,6 +7,15 @@ Versienummers volgen [SemVer](https://semver.org/lang/nl/): `MAJOR.MINOR.PATCH`.
 
 Elke versie is een GitHub-release; HACS laat je daaruit kiezen.
 
+## 0.6.0 – 15 december 2026
+
+- Nieuw, optioneel: **Joulo-ERE's** uit thuisladen. Alleen uitlezen; laadpaal en laadsessies worden niet gebruikt.
+  - Instellen via Configureren → Joulo (ERE's) met je Joulo API-token. Leeg = uit.
+  - Sensoren: ERE's dit jaar en deze maand, uitbetaald, nog uit te betalen, nog niet verkocht (aantal en waarde), prognose dit jaar, ERE-prijs en servicekosten.
+  - Kaart: onderdeel `ere` met uitbetaald, nog te ontvangen en prognose, ERE's per maand en uitbetalingen per kwartaal.
+  - Kalenderjaar (zoals Joulo en de NEa rekenen). Werkt Joulo even niet, dan blijft de rest van HAFrank gewoon werken.
+- Diagnose: instellingen worden nu ook geanonimiseerd (het Joulo-token komt er nooit in).
+
 ## 0.5.0 – 13 december 2026
 
 - Kaart: nieuw onderdeel **Ontwikkeling** (`chart`), zoals in de Frank-app: boven en onder verwachting, en een staafgrafiek met knoppen **Deze maand** (per dag) en **Dit jaar** (per maand van je contractjaar). Tik op een staaf voor verwacht, werkelijk en verschil.

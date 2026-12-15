@@ -10,14 +10,14 @@ from homeassistant.core import HomeAssistant
 from . import HAFrankConfigEntry
 from .const import CONF_AUTH_TOKEN, CONF_REFRESH_TOKEN, CONF_SITE_REFERENCE
 
-REDACT = {CONF_AUTH_TOKEN, CONF_REFRESH_TOKEN, "email", CONF_SITE_REFERENCE, "reference", "addressFormatted", "site_address"}
+REDACT = {CONF_AUTH_TOKEN, CONF_REFRESH_TOKEN, "joulo_token", "email", CONF_SITE_REFERENCE, "reference", "addressFormatted", "site_address"}
 
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HAFrankConfigEntry) -> dict[str, Any]:
     data = entry.runtime_data
     out: dict[str, Any] = {
         "entry": async_redact_data(dict(entry.data), REDACT),
-        "options": dict(entry.options),
+        "options": async_redact_data(dict(entry.options), REDACT),
     }
     if data.account:
         out["account_raw"] = async_redact_data(data.account.last_raw or {}, REDACT)
@@ -31,6 +31,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HAFrank
         out["manual_vs_frank"] = {
             k: {"handmatig": v, "frank": (data.account.insights.get(k) or {}).get("difference")} for k, v in manual.items()
         }
+    if data.joulo:
+        out["joulo_raw"] = data.joulo.last_raw
+        out["joulo_parsed"] = data.joulo.data
     if data.live:
         out["live"] = {
             "day": data.live.day,

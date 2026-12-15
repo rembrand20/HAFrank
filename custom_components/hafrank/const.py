@@ -29,3 +29,7 @@ NETTING_END = date(2027, 1, 1)
 TOMORROW_PUBLISH_HOUR = 13
 
 FRONTEND_URL = "/hafrank/hafrank-card.js"
+
+# Joulo: alleen ERE's uitlezen (https://developer.joulo.nl).
+CONF_JOULO_TOKEN = "joulo_token"
+JOULO_URL = "https://api.joulo.nl/functions/v1/api/"
